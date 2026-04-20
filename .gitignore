@@ -1,0 +1,21 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+*.keystore
+!debug.keystore
+
+# Build outputs
+/app/build/
+/app/release/
+
+# Gradle wrapper jar omitted from repo; use `gradle wrapper` to regenerate
+gradle/wrapper/gradle-wrapper.jar
+gradlew
+gradlew.bat

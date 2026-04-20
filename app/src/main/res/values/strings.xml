@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Noble Ledger</string>
+    <string name="app_tagline">Sign in to your account</string>
+
+    <string name="field_email">Email</string>
+    <string name="field_password">Password</string>
+    <string name="field_company_id">Company ID</string>
+
+    <string name="action_sign_in">Sign In</string>
+    <string name="action_try_again">Try Again</string>
+    <string name="action_sign_in_with_password">Sign in with password</string>
+
+    <string name="biometric_title">Noble Ledger</string>
+    <string name="biometric_subtitle">Unlock Noble Ledger</string>
+    <string name="biometric_cancel">Cancel</string>
+    <string name="biometric_session_expired">Session expired. Verify to continue.</string>
+    <string name="biometric_failed">Authentication failed.</string>
+
+    <string name="tab_dashboard">Dashboard</string>
+    <string name="tab_accounts">Accounts</string>
+    <string name="tab_journals">Journals</string>
+    <string name="tab_invoices">Invoices</string>
+    <string name="tab_payables">Payables</string>
+    <string name="tab_banking">Banking</string>
+    <string name="tab_receivables">Receivables</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="chat_title">AI Assistant</string>
+    <string name="chat_placeholder">Ask a question...</string>
+    <string name="chat_thinking">Thinking...</string>
+    <string name="chat_empty_prompt">Ask me anything about your accounts, transactions, or ledger.</string>
+    <string name="chat_quick_actions">Quick Actions</string>
+    <string name="chat_action_close_all">Close all open journals</string>
+    <string name="chat_action_book_all">Book all open journals</string>
+
+    <string name="banking_title">Banking</string>
+    <string name="banking_no_accounts">No bank accounts linked.</string>
+    <string name="banking_go_to_settings">Go to Settings to connect a bank.</string>
+    <string name="banking_no_transactions">No transactions found.</string>
+    <string name="banking_select_account">Select an account to view transactions.</string>
+    <string name="banking_section_accounts">Accounts</string>
+    <string name="banking_section_transactions">Transactions</string>
+    <string name="banking_pending">Pending</string>
+    <string name="banking_connect">Connect Bank Account</string>
+</resources>
