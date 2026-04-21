@@ -1,5 +1,6 @@
 package com.nobleledger.mobile.ui.banking
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -42,12 +44,30 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.nobleledger.mobile.data.model.BankAccount
 import com.nobleledger.mobile.data.model.BankTransaction
 import com.nobleledger.mobile.util.currencyFormat
+import com.plaid.link.OpenPlaidLink
+import com.plaid.link.configuration.LinkTokenConfiguration
+import com.plaid.link.result.LinkExit
+import com.plaid.link.result.LinkSuccess
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BankingScreen(vm: BankingViewModel = hiltViewModel()) {
     val state by vm.ui.collectAsState()
     val isRefreshing = state.isLoadingAccounts || state.isLoadingTransactions
+
+    // Plaid Link launcher — mirrors Swift's PlaidLinkFlow.swift.
+    val plaidLauncher = rememberLauncherForActivityResult(contract = OpenPlaidLink()) { result ->
+        when (result) {
+            is LinkSuccess -> vm.exchangePublicToken(result.publicToken)
+            is LinkExit -> vm.consumeLinkToken()
+        }
+    }
+
+    // When the VM produces a fresh link token, hand it to the Plaid UI.
+    LaunchedEffect(state.linkToken) {
+        val token = state.linkToken ?: return@LaunchedEffect
+        plaidLauncher.launch(LinkTokenConfiguration.Builder().token(token).build())
+    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -114,14 +134,12 @@ fun BankingScreen(vm: BankingViewModel = hiltViewModel()) {
                 }
             }
 
-            // ── Plaid connect stub ─────────────────────────────────────────
+            // ── Plaid connect ──────────────────────────────────────────────
             item {
                 Spacer(Modifier.height(24.dp))
-                PlaidConnectStub(
+                PlaidConnectButton(
                     isCreating = state.isCreatingLinkToken,
-                    linkToken = state.linkToken,
                     onConnect = { vm.beginPlaidLink() },
-                    onDismissLinkToken = { vm.consumeLinkToken() },
                 )
                 Spacer(Modifier.height(32.dp))
             }
@@ -326,11 +344,9 @@ private fun BankTransactionRow(txn: BankTransaction) {
 }
 
 @Composable
-private fun PlaidConnectStub(
+private fun PlaidConnectButton(
     isCreating: Boolean,
-    linkToken: String?,
     onConnect: () -> Unit,
-    onDismissLinkToken: () -> Unit,
 ) {
     Column(
         Modifier
@@ -351,38 +367,6 @@ private fun PlaidConnectStub(
                 )
             } else {
                 Text("Connect Bank Account")
-            }
-        }
-        linkToken?.let { token ->
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(
-                        "Plaid Link token received (stub)",
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        "Wire up the Plaid SDK launcher and call " +
-                            "PlaidHandler.create(LinkTokenConfiguration(token = …)).open(...).",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Text(
-                        "Token: ${token.take(24)}…",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(top = 4.dp),
-                        fontSize = 10.sp,
-                    )
-                    Button(
-                        onClick = onDismissLinkToken,
-                        modifier = Modifier.padding(top = 8.dp),
-                    ) { Text("Dismiss") }
-                }
             }
         }
     }
