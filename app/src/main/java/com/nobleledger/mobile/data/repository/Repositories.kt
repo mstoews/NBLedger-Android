@@ -93,6 +93,9 @@ class PayablesRepository @Inject constructor(
     suspend fun updateApVendor(body: com.nobleledger.mobile.data.model.UpdateApVendorRequest) =
         api.updateApVendor(body)
     suspend fun deleteApVendor(id: String) = api.deleteApVendor(id)
+    suspend fun analyzeInvoice(base64Image: String) = api.analyzeInvoice(
+        com.nobleledger.mobile.data.model.AnalyzeInvoiceRequest(image = base64Image)
+    )
 }
 
 @Singleton

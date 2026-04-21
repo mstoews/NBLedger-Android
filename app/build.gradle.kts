@@ -102,6 +102,9 @@ dependencies {
     // Plaid Link Android SDK (replaces LinkKit iOS SPM)
     implementation(libs.plaid.link)
 
+    // ML Kit Document Scanner (replaces VisionKit)
+    implementation(libs.mlkit.doc.scanner)
+
     // Java 8+ time APIs for minSdk 24
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.3")
 

@@ -32,6 +32,9 @@ biometric = "1.1.0"
 # Plaid Link SDK for Android
 plaidLink = "5.5.1"
 
+# ML Kit Document Scanner (VisionKit analog)
+mlkitDocScanner = "16.0.0-beta1"
+
 # Testing
 junit = "4.13.2"
 androidxJunit = "1.2.1"
@@ -75,6 +78,9 @@ androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "b
 
 # Plaid
 plaid-link = { module = "com.plaid.link:sdk-core", version.ref = "plaidLink" }
+
+# ML Kit Document Scanner
+mlkit-doc-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "mlkitDocScanner" }
 
 # Testing
 junit = { module = "junit:junit", version.ref = "junit" }

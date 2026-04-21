@@ -97,10 +97,15 @@ data class InvoiceExtraction(
     val description: String? = null,
 )
 
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 @Serializable
 data class AnalyzeInvoiceRequest(
     val image: String, // base64
-    @SerialName("media_type") val mediaType: String = "image/jpeg",
+    // @EncodeDefault forces this to serialize even though the global Json config
+    // has `encodeDefaults = false` — the backend requires the media type.
+    @kotlinx.serialization.EncodeDefault
+    @SerialName("media_type")
+    val mediaType: String = "image/jpeg",
 )
 
 // endregion
