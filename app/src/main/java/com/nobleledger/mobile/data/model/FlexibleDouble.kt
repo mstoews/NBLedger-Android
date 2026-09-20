@@ -1,6 +1,7 @@
 package com.nobleledger.mobile.data.model
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -20,6 +21,7 @@ import kotlinx.serialization.json.doubleOrNull
  * Use by annotating the property:
  *   @Serializable(with = FlexibleDoubleSerializer::class) val amount: Double?
  */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 object FlexibleDoubleSerializer : KSerializer<Double?> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("FlexibleDouble", PrimitiveKind.DOUBLE)
@@ -42,4 +44,31 @@ object FlexibleDoubleSerializer : KSerializer<Double?> {
     override fun serialize(encoder: Encoder, value: Double?) {
         if (value == null) encoder.encodeNull() else encoder.encodeDouble(value)
     }
+}
+
+/**
+ * The same flexible decoding, but a miss is an error rather than a null.
+ *
+ * For a column the server declares NOT NULL, a value that will not read as a
+ * number means the shape changed. Defaulting it — to null or to zero — turns
+ * "we could not read this" into a figure someone might act on, so this throws
+ * and lets the whole read fail visibly.
+ */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object StrictFlexibleDoubleSerializer : KSerializer<Double> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("StrictFlexibleDouble", PrimitiveKind.DOUBLE)
+
+    override fun deserialize(decoder: Decoder): Double {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeDouble()
+        val element = jsonDecoder.decodeJsonElement()
+        val value = (element as? JsonPrimitive)?.let { primitive ->
+            primitive.doubleOrNull ?: primitive.content.takeIf { primitive.isString }?.toDoubleOrNull()
+        }
+        return value ?: throw SerializationException(
+            "Expected a number for ${descriptor.serialName}, got $element"
+        )
+    }
+
+    override fun serialize(encoder: Encoder, value: Double) = encoder.encodeDouble(value)
 }

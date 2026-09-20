@@ -1,9 +1,9 @@
 package com.nobleledger.mobile.ui.journals
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,278 +14,222 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nobleledger.mobile.data.model.JournalHeader
-import com.nobleledger.mobile.util.currencyFormat
-
-@Composable
-fun JournalsScreen(vm: JournalsListViewModel = hiltViewModel()) {
-    var selectedJournalId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var showCreate by rememberSaveable { mutableStateOf(false) }
-
-    when {
-        selectedJournalId != null -> JournalDetailScreen(
-            journalId = selectedJournalId!!,
-            onBack = {
-                selectedJournalId = null
-                vm.refresh()
-            },
-        )
-        else -> JournalsListView(
-            vm = vm,
-            onSelectJournal = { selectedJournalId = it },
-            onCreateClick = { showCreate = true },
-        )
-    }
-
-    if (showCreate) {
-        CreateJournalSheet(
-            onDismiss = { showCreate = false },
-            onCreated = {
-                showCreate = false
-                vm.refresh()
-            },
-        )
-    }
-}
+import com.nobleledger.mobile.ui.common.EmptyView
+import com.nobleledger.mobile.ui.common.ErrorView
+import com.nobleledger.mobile.ui.common.MoneyText
+import com.nobleledger.mobile.ui.common.StatusPill
+import com.nobleledger.mobile.ui.theme.NobleAmber
+import com.nobleledger.mobile.ui.theme.NobleAmberSoft
+import com.nobleledger.mobile.ui.theme.NobleAmberText
+import com.nobleledger.mobile.ui.theme.NobleBlue
+import com.nobleledger.mobile.ui.theme.NobleWarn
+import com.nobleledger.mobile.util.formatDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JournalsListView(
-    vm: JournalsListViewModel,
-    onSelectJournal: (Int) -> Unit,
-    onCreateClick: () -> Unit,
+fun JournalsScreen(
+    onBack: () -> Unit,
+    vm: JournalsViewModel = hiltViewModel(),
 ) {
-    val state by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var selectedJournalId by remember { mutableStateOf<Int?>(null) }
+    var creating by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            FilterTabs(state.filter, onSelect = { vm.setFilter(it) })
+    selectedJournalId?.let { journalId ->
+        JournalDetailScreen(
+            journalId = journalId,
+            onBack = { selectedJournalId = null },
+            onUpdate = vm::refresh,
+        )
+        return
+    }
+
+    if (creating) {
+        CreateJournalScreen(
+            onDismiss = { creating = false },
+            onCreated = {
+                creating = false
+                vm.refresh()
+            },
+        )
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Journals") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { creating = true }) {
+                Icon(Icons.Filled.Add, contentDescription = "Create journal")
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            SingleChoiceSegmentedButtonRow(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                JournalFilterTab.entries.forEachIndexed { index, tab ->
+                    SegmentedButton(
+                        selected = ui.filter == tab,
+                        onClick = { vm.setFilter(tab) },
+                        shape = SegmentedButtonDefaults.itemShape(index, JournalFilterTab.entries.size),
+                    ) {
+                        Text(tab.label, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
 
             PullToRefreshBox(
-                isRefreshing = state.isLoading,
-                onRefresh = { vm.refresh() },
+                isRefreshing = ui.isLoading,
+                onRefresh = vm::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
-                    state.isLoading && state.journals.isEmpty() -> CenteredLoader("Loading journals…")
-                    state.error != null && state.journals.isEmpty() ->
-                        ErrorView(state.error!!) { vm.refresh() }
-                    state.filtered.isEmpty() -> EmptyView()
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                    ) {
-                        items(state.filtered, key = { it.journalId }) { journal ->
-                            JournalHeaderRow(journal, onClick = { onSelectJournal(journal.journalId) })
-                            HorizontalDivider()
+                    ui.error != null && ui.journals.isEmpty() ->
+                        ErrorView(ui.error!!, onRetry = vm::refresh)
+
+                    ui.filtered.isEmpty() && !ui.isLoading ->
+                        EmptyView(Icons.Filled.Description, "No journals found.")
+
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(ui.filtered, key = { it.journalId }) { journal ->
+                            JournalHeaderRow(
+                                journal = journal,
+                                modifier = Modifier.clickable { selectedJournalId = journal.journalId },
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                         item { Spacer(Modifier.height(80.dp)) }
                     }
                 }
             }
         }
-
-        ExtendedFloatingActionButton(
-            onClick = onCreateClick,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(16.dp),
-            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-            text = { Text("New Journal") },
-        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FilterTabs(selected: JournalFilterTab, onSelect: (JournalFilterTab) -> Unit) {
-    SingleChoiceSegmentedButtonRow(
-        modifier = Modifier
+fun JournalHeaderRow(journal: JournalHeader, modifier: Modifier = Modifier) {
+    Row(
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tabs = JournalFilterTab.entries
-        tabs.forEachIndexed { idx, tab ->
-            SegmentedButton(
-                selected = selected == tab,
-                onClick = { onSelect(tab) },
-                shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(journal.description, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(tab.label)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun JournalHeaderRow(journal: JournalHeader, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        color = Color.Transparent,
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(journal.description, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp),
-                ) {
+                Text(
+                    "J-${journal.journalId}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                journal.status?.let { JournalStatusPill(it, journal.booked) }
+                if (journal.booked == true) {
+                    StatusPill("Booked", color = NobleBlue, background = NobleBlue.copy(alpha = 0.15f))
+                }
+                journal.type?.let {
                     Text(
-                        "J-${journal.journalId}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    journal.status?.let {
-                        Spacer(Modifier.width(6.dp))
-                        StatusChip(it, journalStatusColor(it, journal.booked))
-                    }
-                    if (journal.booked == true) {
-                        Spacer(Modifier.width(6.dp))
-                        StatusChip("Booked", Color(0xFF1976D2))
-                    }
-                    journal.type?.let {
-                        Spacer(Modifier.width(6.dp))
+                }
+                journal.evidenceCount?.let { count ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.AttachFile,
+                            contentDescription = if (count > 0) {
+                                "$count evidence attachments"
+                            } else {
+                                "No evidence attached"
+                            },
+                            tint = if (count > 0) NobleBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp),
+                        )
                         Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            "$count",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (count > 0) NobleBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                journal.transactionDate?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    )
-                }
             }
-            journal.amount?.let { amt ->
+            journal.transactionDate?.let {
                 Text(
-                    currencyFormat(amt),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = if (amt < 0) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface,
+                    formatDate(it),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+
+        Spacer(Modifier.width(8.dp))
+
+        journal.amount?.let { amount ->
+            MoneyText(amount, color = if (amount < 0) NobleWarn else Color.Unspecified)
+        }
     }
 }
 
 @Composable
-internal fun StatusChip(text: String, color: Color) {
-    Surface(
-        color = color.copy(alpha = 0.15f),
-        shape = RoundedCornerShape(50),
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+private fun JournalStatusPill(status: String, booked: Boolean?) {
+    when {
+        booked == true -> StatusPill(status, color = NobleBlue, background = NobleBlue.copy(alpha = 0.15f))
+        status.uppercase() == "OPEN" -> StatusPill(status, color = NobleAmberText, background = NobleAmberSoft)
+        status.uppercase() == "CLOSED" -> StatusPill(
+            status,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            background = MaterialTheme.colorScheme.surfaceVariant,
         )
-    }
-}
 
-internal fun journalStatusColor(status: String, booked: Boolean?): Color {
-    if (booked == true) return Color(0xFF1976D2)
-    return when (status.uppercase()) {
-        "OPEN" -> Color(0xFFEF6C00)
-        "CLOSED" -> Color(0xFF616161)
-        else -> Color(0xFF1976D2)
-    }
-}
-
-@Composable
-private fun CenteredLoader(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(12.dp))
-            Text(text, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-        }
-    }
-}
-
-@Composable
-private fun ErrorView(message: String, onRetry: () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                Icons.Filled.WarningAmber,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.size(40.dp),
-            )
-            Text(
-                message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onRetry) { Text("Retry") }
-        }
-    }
-}
-
-@Composable
-private fun EmptyView() {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                Icons.AutoMirrored.Filled.List,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                modifier = Modifier.size(48.dp),
-            )
-            Text(
-                "No journals found.",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-            )
-        }
+        else -> StatusPill(status, color = NobleAmber, background = NobleAmberSoft)
     }
 }

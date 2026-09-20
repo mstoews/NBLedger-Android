@@ -1,5 +1,7 @@
 package com.nobleledger.mobile.ui.journals
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,315 +12,550 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nobleledger.mobile.data.model.GlEvidence
 import com.nobleledger.mobile.data.model.JournalDetail
-import com.nobleledger.mobile.data.model.JournalEntry
+import com.nobleledger.mobile.ui.auth.BiometricGate
+import com.nobleledger.mobile.ui.auth.findFragmentActivity
+import com.nobleledger.mobile.ui.common.ConfirmDialog
+import com.nobleledger.mobile.ui.common.DetailRow
+import com.nobleledger.mobile.ui.common.MoneyText
+import com.nobleledger.mobile.ui.common.NobleCard
+import com.nobleledger.mobile.ui.common.SectionLabel
+import com.nobleledger.mobile.ui.common.rememberDocumentCapture
+import com.nobleledger.mobile.ui.theme.NobleEmerald
+import com.nobleledger.mobile.ui.theme.NobleWarn
+import com.nobleledger.mobile.util.DocumentViewer
 import com.nobleledger.mobile.util.currencyFormat
-import kotlin.math.abs
+import com.nobleledger.mobile.util.formatDate
+import com.nobleledger.mobile.util.sniffMimeType
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JournalDetailScreen(
     journalId: Int,
     onBack: () -> Unit,
+    onUpdate: () -> Unit,
     vm: JournalDetailViewModel = hiltViewModel(),
 ) {
-    val state by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val activity = context.findFragmentActivity()
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(journalId) { vm.load(journalId) }
-    LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
-
-    var showBook by remember { mutableStateOf(false) }
-    var showClose by remember { mutableStateOf(false) }
-    var showDelete by remember { mutableStateOf(false) }
+    var confirmBook by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var showClone by remember { mutableStateOf(false) }
+    var showAttachOptions by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize()) {
-        DetailHeaderBar(title = "Journal $journalId", onBack = onBack)
+    LaunchedEffect(journalId) { vm.start(journalId) }
+    BackHandler(onBack = onBack)
 
-        when {
-            state.isLoading && state.entry == null -> CenteredLoader("Loading journal…")
-            state.entry != null -> JournalContent(
-                entry = state.entry!!,
-                evidence = state.evidence,
-                actionMessage = state.actionMessage,
-                isActionSuccess = state.isActionSuccess,
-                onBook = { showBook = true },
-                onClose = { showClose = true },
-                onClone = { showClone = true },
-                onDelete = { showDelete = true },
+    // Previewed attachments live in the cache only while this screen does.
+    DisposableEffect(Unit) {
+        onDispose { DocumentViewer.clearCache(context) }
+    }
+
+    val capture = rememberDocumentCapture(
+        onResult = { payload -> vm.attachEvidence(payload, onUpdate) },
+        onError = vm::setEvidenceError,
+    )
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Journal $journalId") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
             )
-            state.error != null -> ErrorView(state.error!!) { vm.load(journalId) }
+        },
+    ) { padding ->
+        val entry = ui.entry
+        when {
+            ui.isLoading && entry == null -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator() }
+
+            entry == null -> com.nobleledger.mobile.ui.common.ErrorView(
+                ui.error ?: "Could not load this journal.",
+                onRetry = vm::load,
+            )
+
+            else -> Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SectionLabel("Header", Modifier.padding(top = 8.dp, start = 4.dp))
+                NobleCard(padding = 14.dp) {
+                    DetailRow("Journal #", "${entry.journalId ?: 0}")
+                    DetailRow("Description", entry.displayDescription)
+                    entry.type?.let { DetailRow("Type", it) }
+                    entry.status?.let { DetailRow("Status", it) }
+                    if (entry.booked == true) {
+                        DetailRow("Booked", "Yes")
+                        entry.bookedDate?.let { DetailRow("Booked Date", formatDate(it)) }
+                        entry.bookedUser?.let { DetailRow("Booked By", it) }
+                    }
+                    entry.transactionDate?.let { DetailRow("Transaction Date", formatDate(it)) }
+                    if (entry.period != null && entry.periodYear != null) {
+                        DetailRow("Period", "${entry.period} / ${entry.periodYear}")
+                    }
+                    entry.partyId?.let { DetailRow("Party", it) }
+                    entry.invoiceNo?.let { DetailRow("Invoice #", it) }
+                    entry.dueDate?.let { DetailRow("Due Date", formatDate(it)) }
+                    entry.templateName?.let { DetailRow("Template", it) }
+                }
+
+                SectionLabel("Amounts", Modifier.padding(top = 12.dp, start = 4.dp))
+                NobleCard(padding = 14.dp) {
+                    entry.amount?.let { AmountRow("Total Amount", it) }
+                    if (!entry.details.isNullOrEmpty()) {
+                        AmountRow("Total Debits", ui.totalDebit)
+                        AmountRow("Total Credits", ui.totalCredit, NobleEmerald)
+                        if (!ui.isBalanced) {
+                            AmountRow(
+                                "Difference",
+                                ui.totalDebit - ui.totalCredit,
+                                NobleWarn,
+                                bold = true,
+                            )
+                        }
+                    }
+                }
+
+                SectionLabel("Journal lines", Modifier.padding(top = 12.dp, start = 4.dp))
+                NobleCard(padding = 14.dp) {
+                    val details = entry.details.orEmpty()
+                    if (details.isEmpty()) {
+                        Text(
+                            "No journal lines.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        details.forEachIndexed { index, detail ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    Modifier.padding(vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                )
+                            }
+                            JournalDetailRow(detail)
+                        }
+                    }
+                }
+
+                EvidenceSection(
+                    ui = ui,
+                    onAttach = { showAttachOptions = true },
+                    onOpen = { item ->
+                        vm.openEvidence(item) { bytes, assetId ->
+                            scope.launch {
+                                val file = DocumentViewer.cache(context, bytes, "evidence-$assetId")
+                                if (!DocumentViewer.open(context, file, bytes.sniffMimeType())) {
+                                    vm.setEvidenceError("No app on this device can open that file.")
+                                }
+                            }
+                        }
+                    },
+                )
+
+                ui.actionMessage?.let { message ->
+                    NobleCard(padding = 14.dp) {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (ui.actionIsFailure) NobleWarn else NobleEmerald,
+                        )
+                    }
+                }
+
+                SectionLabel("Actions", Modifier.padding(top = 12.dp, start = 4.dp))
+                NobleCard(padding = 6.dp) {
+                    if (entry.booked != true) {
+                        ActionRow(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            "Book Journal",
+                            enabled = !ui.isSubmitting,
+                        ) { confirmBook = true }
+                    }
+                    if (entry.status?.uppercase() != "CLOSED") {
+                        ActionRow(Icons.Filled.Lock, "Close Journal", enabled = !ui.isSubmitting) {
+                            confirmClose = true
+                        }
+                    }
+                    ActionRow(
+                        Icons.Filled.ContentCopy,
+                        "Clone as Template",
+                        enabled = !ui.isSubmitting,
+                    ) { showClone = true }
+                    ActionRow(
+                        Icons.Filled.Delete,
+                        "Delete Journal",
+                        enabled = !ui.isSubmitting,
+                        tint = NobleWarn,
+                    ) { confirmDelete = true }
+                }
+
+                Spacer(Modifier.height(32.dp))
+            }
         }
     }
 
-    if (showBook) ConfirmDialog(
-        title = "Book this journal entry?",
-        message = "This will post the journal to the general ledger.",
-        confirmLabel = "Book",
-        onConfirm = { showBook = false; vm.book() },
-        onDismiss = { showBook = false },
-    )
-    if (showClose) ConfirmDialog(
-        title = "Close this journal entry?",
-        confirmLabel = "Close",
-        onConfirm = { showClose = false; vm.close() },
-        onDismiss = { showClose = false },
-    )
-    if (showDelete) ConfirmDialog(
-        title = "Delete this journal entry?",
-        confirmLabel = "Delete",
-        isDestructive = true,
-        onConfirm = { showDelete = false; vm.delete() },
-        onDismiss = { showDelete = false },
-    )
+    if (showAttachOptions) {
+        AttachEvidenceDialog(
+            onScan = { showAttachOptions = false; capture.scan() },
+            onPhoto = { showAttachOptions = false; capture.pickPhoto() },
+            onFile = { showAttachOptions = false; capture.pickFile() },
+            onDismiss = { showAttachOptions = false },
+        )
+    }
+
+    if (confirmBook) {
+        ConfirmDialog(
+            title = "Book this journal entry?",
+            message = "This will post the journal to the general ledger.",
+            confirmLabel = "Book",
+            onConfirm = {
+                confirmBook = false
+                scope.launch {
+                    if (BiometricGate.confirm(activity, "Book journal $journalId")) {
+                        vm.book(onUpdate)
+                    }
+                }
+            },
+            onDismiss = { confirmBook = false },
+        )
+    }
+
+    if (confirmClose) {
+        ConfirmDialog(
+            title = "Close this journal entry?",
+            confirmLabel = "Close",
+            onConfirm = {
+                confirmClose = false
+                scope.launch {
+                    if (BiometricGate.confirm(activity, "Close journal $journalId")) {
+                        vm.close(onUpdate)
+                    }
+                }
+            },
+            onDismiss = { confirmClose = false },
+        )
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Delete this journal entry?",
+            confirmLabel = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                confirmDelete = false
+                scope.launch {
+                    if (BiometricGate.confirm(activity, "Delete journal $journalId")) {
+                        vm.delete {
+                            onUpdate()
+                            onBack()
+                        }
+                    }
+                }
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+
     if (showClone) {
-        CloneJournalSheet(
-            journalId = state.entry?.journalId ?: journalId,
+        CloneJournalDialog(
+            journalId = journalId,
+            isSubmitting = ui.isSubmitting,
             onDismiss = { showClone = false },
-            onCloned = {
-                showClone = false
-                vm.load(journalId)
+            onClone = { description ->
+                vm.clone(description) {
+                    showClone = false
+                    vm.load()
+                }
             },
         )
     }
 }
 
 @Composable
-private fun DetailHeaderBar(title: String, onBack: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium)
-    }
-    HorizontalDivider()
-}
-
-@Composable
-private fun JournalContent(
-    entry: JournalEntry,
-    evidence: List<GlEvidence>,
-    actionMessage: String?,
-    isActionSuccess: Boolean,
-    onBook: () -> Unit,
-    onClose: () -> Unit,
-    onClone: () -> Unit,
-    onDelete: () -> Unit,
+private fun EvidenceSection(
+    ui: JournalDetailUiState,
+    onAttach: () -> Unit,
+    onOpen: (GlEvidence) -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        HeaderSection(entry)
-        AmountsSection(entry)
-        LinesSection(entry.details.orEmpty())
-        if (evidence.isNotEmpty()) EvidenceSection(evidence)
-        actionMessage?.let {
-            Surface(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                color = (if (isActionSuccess) Color(0xFF2E7D32) else Color(0xFFC62828)).copy(alpha = 0.1f),
-                shape = RoundedCornerShape(8.dp),
+    SectionLabel("Evidence", Modifier.padding(top = 12.dp, start = 4.dp))
+    NobleCard(padding = 14.dp) {
+        when {
+            ui.isLoadingEvidence && ui.evidence.isEmpty() -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
-                    it,
-                    modifier = Modifier.padding(12.dp),
-                    color = if (isActionSuccess) Color(0xFF2E7D32) else Color(0xFFC62828),
+                    "Loading evidence…",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        ActionsSection(
-            canBook = entry.booked != true,
-            canClose = entry.status?.uppercase() != "CLOSED",
-            onBook = onBook,
-            onClose = onClose,
-            onClone = onClone,
-            onDelete = onDelete,
-        )
-        Spacer(Modifier.height(24.dp))
-    }
-}
 
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-}
+            ui.evidence.isEmpty() -> Text(
+                "No evidence attached",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-@Composable
-private fun HeaderSection(entry: JournalEntry) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Header")
-        SectionCard {
-            LabeledRow("Journal #", (entry.journalId ?: 0).toString())
-            LabeledRow("Description", entry.displayDescription)
-            entry.type?.let { LabeledRow("Type", it) }
-            entry.status?.let {
-                LabeledRow("Status") {
-                    StatusChip(it, journalStatusColor(it, entry.booked))
-                }
-            }
-            if (entry.booked == true) {
-                LabeledRow("Booked") {
-                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF1976D2))
-                }
-                entry.bookedDate?.let { LabeledRow("Booked Date", it) }
-                entry.bookedUser?.let { LabeledRow("Booked By", it) }
-            }
-            entry.transactionDate?.let { LabeledRow("Transaction Date", it) }
-            if (entry.period != null && entry.periodYear != null) {
-                LabeledRow("Period", "${entry.period} / ${entry.periodYear}")
-            }
-            entry.partyId?.let { LabeledRow("Party", it) }
-            entry.invoiceNo?.let { LabeledRow("Invoice #", it) }
-            entry.dueDate?.let { LabeledRow("Due Date", it) }
-            entry.templateName?.let { LabeledRow("Template", it) }
-        }
-    }
-}
-
-@Composable
-private fun AmountsSection(entry: JournalEntry) {
-    val details = entry.details.orEmpty()
-    val totalDebit = details.mapNotNull { it.debit }.sum()
-    val totalCredit = details.mapNotNull { it.credit }.sum()
-    val diff = totalDebit - totalCredit
-
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Amounts")
-        SectionCard {
-            entry.amount?.let { LabeledRow("Total Amount", currencyFormat(it)) }
-            if (details.isNotEmpty()) {
-                LabeledRow("Total Debits", currencyFormat(totalDebit))
-                LabeledRow("Total Credits") {
-                    Text(
-                        currencyFormat(totalCredit),
-                        color = Color(0xFF2E7D32),
-                        style = MaterialTheme.typography.bodyMedium,
+            else -> ui.evidence.forEachIndexed { index, item ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        Modifier.padding(vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
                     )
                 }
-                if (abs(diff) > 0.005) {
-                    LabeledRow("Difference") {
+                val previewable = item.assetId != null
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (previewable && ui.openingEvidenceId == null) {
+                                Modifier.clickable { onOpen(item) }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            currencyFormat(diff),
-                            color = Color(0xFFC62828),
-                            fontWeight = FontWeight.SemiBold,
+                            item.description ?: "Evidence",
                             style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item.reference?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            item.dateCreated?.let {
+                                Text(
+                                    formatDate(it),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    when {
+                        ui.openingEvidenceId == item.id ->
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+
+                        item.confirmed == true -> Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = "Confirmed",
+                            tint = NobleEmerald,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun LinesSection(details: List<JournalDetail>) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Journal Lines")
-        SectionCard {
-            if (details.isEmpty()) {
+        if (ui.isUploadingEvidence) {
+            Row(
+                Modifier.padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
-                    "No journal lines.",
+                    "Uploading evidence…",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                details.forEachIndexed { idx, detail ->
-                    JournalDetailRow(detail)
-                    if (idx != details.lastIndex) HorizontalDivider()
-                }
             }
+        } else {
+            TextButton(onClick = onAttach, modifier = Modifier.padding(top = 4.dp)) {
+                Icon(Icons.Filled.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("  Attach Evidence")
+            }
+        }
+
+        ui.evidenceError?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = NobleWarn)
         }
     }
 }
 
 @Composable
-private fun JournalDetailRow(detail: JournalDetail) {
+private fun AttachEvidenceDialog(
+    onScan: () -> Unit,
+    onPhoto: () -> Unit,
+    onFile: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Attach Evidence") },
+        text = {
+            Column {
+                TextButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
+                    Text("Scan Document", Modifier.weight(1f))
+                }
+                TextButton(onClick = onPhoto, modifier = Modifier.fillMaxWidth()) {
+                    Text("Choose Photo", Modifier.weight(1f))
+                }
+                TextButton(onClick = onFile, modifier = Modifier.fillMaxWidth()) {
+                    Text("Choose File", Modifier.weight(1f))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CloneJournalDialog(
+    journalId: Int,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onClone: (String) -> Unit,
+) {
+    var description by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Clone Journal") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Clone journal $journalId as a template",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.nobleledger.mobile.ui.common.FormField(
+                    label = "Template Description",
+                    value = description,
+                    onValueChange = { description = it },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onClone(description) },
+                enabled = !isSubmitting && description.isNotBlank(),
+            ) { Text("Clone as Template") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AmountRow(
+    label: String,
+    amount: Double,
+    color: Color = Color.Unspecified,
+    bold: Boolean = false,
+) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        MoneyText(
+            amount,
+            color = color,
+            fontWeight = if (bold) FontWeight.SemiBold else null,
+        )
+    }
+}
+
+@Composable
+fun JournalDetailRow(detail: JournalDetail) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
                 detail.description ?: "Line ${detail.journalSubid ?: 0}",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 detail.account?.let {
                     Text(
                         "Acct: $it",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if ((detail.child ?: 0) > 0) {
-                        Text(
-                            ".${detail.child}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
+                }
+                detail.child?.takeIf { it > 0 }?.let {
+                    Text(
+                        ".$it",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 detail.childDesc?.let {
                     Text(
                         it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
@@ -326,8 +563,8 @@ private fun JournalDetailRow(detail: JournalDetail) {
             detail.fund?.takeIf { it.isNotEmpty() }?.let {
                 Text(
                     "Fund: $it",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -335,217 +572,43 @@ private fun JournalDetailRow(detail: JournalDetail) {
             detail.debit?.takeIf { it > 0 }?.let {
                 Text(
                     "Dr: ${currencyFormat(it)}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 )
             }
             detail.credit?.takeIf { it > 0 }?.let {
                 Text(
                     "Cr: ${currencyFormat(it)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF2E7D32),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                    color = NobleEmerald,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun EvidenceSection(evidence: List<GlEvidence>) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Evidence")
-        SectionCard {
-            evidence.forEachIndexed { idx, item ->
-                EvidenceRow(item)
-                if (idx != evidence.lastIndex) HorizontalDivider()
-            }
-        }
-    }
-}
-
-@Composable
-private fun EvidenceRow(evidence: GlEvidence) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(evidence.description ?: "Evidence", style = MaterialTheme.typography.bodyMedium)
-            Row {
-                evidence.reference?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
-                evidence.dateCreated?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    )
-                }
-            }
-        }
-        if (evidence.confirmed == true) {
-            Icon(
-                Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = Color(0xFF2E7D32),
-                modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActionsSection(
-    canBook: Boolean,
-    canClose: Boolean,
-    onBook: () -> Unit,
-    onClose: () -> Unit,
-    onClone: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Actions")
-        SectionCard {
-            if (canBook) ActionRow("Book Journal", Icons.Filled.Book, onClick = onBook)
-            if (canClose) {
-                if (canBook) HorizontalDivider()
-                ActionRow("Close Journal", Icons.Filled.Lock, onClick = onClose)
-            }
-            if (canBook || canClose) HorizontalDivider()
-            ActionRow("Clone as Template", Icons.Filled.ContentCopy, onClick = onClone)
-            HorizontalDivider()
-            ActionRow("Delete Journal", Icons.Filled.Delete, destructive = true, onClick = onDelete)
         }
     }
 }
 
 @Composable
 private fun ActionRow(
-    label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    destructive: Boolean = false,
+    label: String,
+    enabled: Boolean,
+    tint: Color = Color.Unspecified,
     onClick: () -> Unit,
 ) {
-    val color = if (destructive) Color(0xFFC62828) else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, color = Color.Transparent) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(label, color = color, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-// ─── small building blocks ──────────────────────────────────────────────────
-
-@Composable
-private fun SectionCard(content: @Composable () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        shape = RoundedCornerShape(10.dp),
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(vertical = 4.dp)) { content() }
-    }
-}
-
-@Composable
-private fun LabeledRow(label: String, value: String) {
-    LabeledRow(label) {
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun LabeledRow(label: String, trailing: @Composable () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (tint == Color.Unspecified) MaterialTheme.colorScheme.primary else tint,
+            modifier = Modifier.size(18.dp),
+        )
         Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            "  $label",
+            color = if (tint == Color.Unspecified) MaterialTheme.colorScheme.primary else tint,
             modifier = Modifier.weight(1f),
         )
-        trailing()
-    }
-}
-
-@Composable
-private fun ConfirmDialog(
-    title: String,
-    confirmLabel: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-    message: String? = null,
-    isDestructive: Boolean = false,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = message?.let { { Text(it) } },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    confirmLabel,
-                    color = if (isDestructive) Color(0xFFC62828) else MaterialTheme.colorScheme.primary,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun CenteredLoader(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(12.dp))
-            Text(text, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
-        }
-    }
-}
-
-@Composable
-private fun ErrorView(message: String, onRetry: () -> Unit) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                Icons.Filled.WarningAmber,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                modifier = Modifier.size(40.dp),
-            )
-            Text(
-                message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                textAlign = TextAlign.Center,
-            )
-            OutlinedButton(onClick = onRetry) { Text("Retry") }
-        }
     }
 }

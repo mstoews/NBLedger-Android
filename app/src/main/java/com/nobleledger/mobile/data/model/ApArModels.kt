@@ -45,6 +45,11 @@ data class ApVendor(
     @SerialName("create_user") val createUser: String? = null,
     @SerialName("update_date") val updateDate: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /**
+     * OCC token for `update_ap_vendor`. Distinct from [updateDate] (a date):
+     * this is the row's `updated_at` timestamp column.
+     */
+    @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     val displayName: String get() = shortName ?: name
 }
@@ -98,6 +103,11 @@ data class UpdateApVendorRequest(
     @SerialName("vendor_terms") val vendorTerms: Double? = null,
     @SerialName("update_date") val updateDate: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /**
+     * §22 OCC token: the row's `updated_at` from the read that produced this
+     * edit. Required — omitting it is a 400, and a mismatch is a 409.
+     */
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String,
 )
 
 // endregion
@@ -130,6 +140,8 @@ data class ArCustomer(
     @SerialName("create_user") val createUser: String? = null,
     @SerialName("update_date") val updateDate: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /** OCC token for `update_ar_customer` — the row's `updated_at` column. */
+    @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     val displayName: String get() = customerShortName ?: customerName
 }
@@ -184,6 +196,11 @@ data class UpdateArCustomerRequest(
     @SerialName("customer_terms") val customerTerms: Double? = null,
     @SerialName("update_date") val updateDate: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /**
+     * §22 OCC token: the row's `updated_at` from the read that produced this
+     * edit. Required — omitting it is a 400, and a mismatch is a 409.
+     */
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String,
 )
 
 // endregion
@@ -215,6 +232,8 @@ data class ArTransaction(
     @SerialName("create_user") val createUser: String? = null,
     @SerialName("update_date") val updateDate: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /** OCC token for the AR transaction writes — the row's `updated_at`. */
+    @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     val displayDescription: String get() = description ?: "AR Transaction"
     val remainingBalance: Double get() = (amount ?: 0.0) - (amountReceived ?: 0.0)
@@ -222,7 +241,7 @@ data class ArTransaction(
 
 @Serializable
 data class ArTransactionDetail(
-    @SerialName("transaction_id") val transactionId: Int,
+    @SerialName("transaction_id") val transactionId: String,
     @SerialName("transaction_item_id") val transactionItemId: Int,
     val account: Int? = null,
     val child: Int? = null,
@@ -258,6 +277,8 @@ data class UpdateArAmountReceivedRequest(
     @SerialName("amount_received") val amountReceived: Double? = null,
     @SerialName("date_paid") val datePaid: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /** §22 OCC token — see [UpdateArCustomerRequest.expectedUpdatedAt]. */
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String,
 )
 
 @Serializable
@@ -265,6 +286,8 @@ data class UpdateArStatusRequest(
     val id: String,
     val status: String? = null,
     @SerialName("update_user") val updateUser: String? = null,
+    /** §22 OCC token — see [UpdateArCustomerRequest.expectedUpdatedAt]. */
+    @SerialName("expected_updated_at") val expectedUpdatedAt: String,
 )
 
 // endregion

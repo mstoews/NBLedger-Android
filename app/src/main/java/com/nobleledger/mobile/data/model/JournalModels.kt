@@ -25,6 +25,8 @@ data class JournalHeader(
     @SerialName("template_ref") val templateRef: Int? = null,
     @SerialName("invoice_no") val invoiceNo: String? = null,
     @SerialName("due_date") val dueDate: String? = null,
+    /** Only present on /read_journal_header responses. */
+    @SerialName("evidence_count") val evidenceCount: Int? = null,
 )
 
 @Serializable
@@ -76,7 +78,8 @@ data class JournalEntry(
 
 @Serializable
 data class GlEvidence(
-    val id: Int,
+    // gl_evidence.id is a Postgres uuid — decodes as a string.
+    val id: String,
     @SerialName("journal_id") val journalId: Int? = null,
     val reference: String? = null,
     val description: String? = null,
@@ -188,8 +191,8 @@ data class JournalsByPeriodRequest(
 
 @Serializable
 data class JournalsByDateRequest(
-    @SerialName("transaction_date") val transactionDate: String,
-    @SerialName("transaction_date_2") val transactionDate2: String,
+    @SerialName("start_date") val startDate: String,
+    @SerialName("end_date") val endDate: String,
 )
 
 @Serializable

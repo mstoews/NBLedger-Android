@@ -1,87 +1,114 @@
 # NBLedger (Android)
 
-An Android port of the [Noble Ledger Mobile](https://github.com/mstoews/NBLendger) iOS app, built with Kotlin and Jetpack Compose against the same REST API backend.
+The Android build of Noble Ledger Mobile — a Kotlin/Compose port of the SwiftUI
+app in `noble-mobile-ios`, speaking the same REST API.
 
-Status: **scaffold** — foundation (Gradle, models, full API client, auth, theme, navigation) is complete; three screens are fully built (Login, AI Chat, Banking); five tabs (Dashboard, Accounts, Journals, Invoices, Payables, Receivables) are stubs that point at their source Swift file. See [`PORTING_NOTES.md`](./PORTING_NOTES.md) for the iOS→Android mapping and what's left.
+Feature parity with the iOS app: every screen in `nbledger/*.swift` has a
+counterpart here, over the same endpoints and the same session contract.
 
 ## Requirements
 
 - **Android Studio** Ladybug (2024.2) or newer
-- **JDK 17**
-- **Android SDK 35** (Android 15) for compile; **minSdk 24** (Android 7)
-- An emulator or physical device running API 24+
+- **JDK 17+**
+- **Android SDK 35** to compile; **minSdk 24**
 
 ## Getting started
 
-This project was generated without the Gradle wrapper binary. Regenerate it once before your first build:
-
 ```bash
-cd NBLedger-Android
+# Point the build at your SDK (gitignored).
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
 
-# Option A — let Android Studio do it: open the project folder in Studio
-# and sync; it will offer to create the wrapper for you.
-
-# Option B — CLI, if you already have a gradle installed system-wide:
-gradle wrapper --gradle-version 8.10.2
-
-# Then:
-./gradlew assembleDebug
+./gradlew assembleDebug        # build
+./gradlew testDebugUnitTest    # the accounting/report tests
+./gradlew installDebug         # install on a running device or emulator
 ```
 
-Open the project in Android Studio, pick a device or emulator, and run.
+The Gradle wrapper jar is not committed. If `./gradlew` is missing, regenerate
+it once with `gradle wrapper --gradle-version 8.10.2`.
+
+## The shape of the app
+
+Four tabs, matching `MainView.swift`:
+
+| Tab          | Screen                        | iOS source                  |
+|--------------|-------------------------------|-----------------------------|
+| **Home**     | Cash hero, open AP/AR tiles, fund balances, sign-off queue | `MainView.swift → DashboardView` |
+| **Activity** | Unified AP/AR feed, "needs sign-off" segment | `ActivityView.swift`        |
+| **Capture**  | Scan → upload → AI read → confirm bill | `InvoicesView.swift`, `BillFormView.swift` |
+| **More**     | Hub with live counts, pushing everything below | `MoreView.swift`            |
+
+Behind **More**:
+
+| Destination          | iOS source                     |
+|----------------------|--------------------------------|
+| Payment Sign-Off     | `PaymentSignOffView.swift`     |
+| Confirm Payments     | `PaymentConfirmationView.swift`|
+| Journal Booking      | `JournalBookingView.swift`     |
+| Payables (+ vendors) | `APPayablesView.swift`, `VendorMaintenanceView.swift` |
+| Operating Statement  | `OperatingStatementView.swift` |
+| Fund Position        | `FundPositionView.swift`       |
+| Receivables (+ customers) | `ARReceivablesView.swift`, `CustomerMaintenanceView.swift` |
+| Banking              | `BankingView.swift`            |
+| Budget (+ editor)    | `BudgetView.swift`, `BudgetEditorView.swift` |
+| Journals             | `GLJournalView.swift`, `JournalEvidenceView.swift` |
+| Chart of Accounts    | `LedgerView.swift`             |
+| Settings             | `MainView.swift → SettingsView`|
+
+The AI assistant opens as a sheet from Home and from More
+(`AgentChatView.swift`).
 
 ## Project structure
 
 ```
 app/src/main/java/com/nobleledger/mobile/
-├── NBLedgerApp.kt               # @HiltAndroidApp Application
-├── MainActivity.kt              # Compose host
 ├── data/
-│   ├── auth/                    # AuthStore (DataStore), AuthEventBus
-│   ├── model/                   # ~50 @Serializable data classes ported from Swift
-│   ├── remote/                  # Retrofit interfaces, interceptors, SSE client
-│   └── repository/              # Thin wrappers for VMs
-├── di/                          # Hilt modules (Network, App)
+│   ├── auth/         AuthStore (DataStore), AuthEventBus
+│   ├── model/        @Serializable wire models
+│   ├── remote/       Retrofit interfaces, interceptors, cookie jar, SSE client
+│   └── repository/   One repository per feature area
+├── domain/           BudgetReport, BudgetMath, OperatingStatement, FundPosition
+├── di/               Hilt modules
 ├── ui/
-│   ├── theme/                   # Material 3 theme + brand colours
-│   ├── navigation/              # Auth-gated NavHost
-│   ├── auth/                    # LoginScreen, BiometricLockScreen  ← full build
-│   ├── main/                    # MainScaffold with 8-tab bottom nav
-│   ├── chat/                    # AgentChatScreen (SSE streaming)   ← full build
-│   ├── banking/                 # BankingScreen + Plaid stub        ← full build
-│   ├── dashboard/               # Stub
-│   ├── accounts/                # Stub
-│   ├── journals/                # Stub
-│   ├── invoices/                # Stub
-│   ├── payables/                # Stub
-│   ├── receivables/             # Stub
-│   └── settings/                # Logout wired; rest stubbed
-└── util/                        # Formatters
+│   ├── theme/        NobleTokens + Material 3 theme
+│   ├── common/       NobleKit primitives, form fields, document capture
+│   └── <feature>/    Screen + ViewModel per feature
+└── util/             Formatters, capture payload, document viewer
 ```
 
 ## Tech stack
 
-| Layer            | Choice                                                     |
-|------------------|------------------------------------------------------------|
-| UI               | Jetpack Compose + Material 3                               |
-| DI               | Hilt (KSP)                                                 |
-| Network          | Retrofit + OkHttp + kotlinx.serialization                  |
-| Streaming        | Hand-rolled OkHttp SSE → `Flow<String>`                    |
-| Persistence      | DataStore Preferences (auth only — no local DB needed)     |
-| Biometrics       | AndroidX `BiometricPrompt`                                 |
-| Bank linking     | Plaid Link Android SDK 6.x (stubbed — see PORTING_NOTES)   |
-| Build            | Gradle 8.10 + AGP 8.7 + Kotlin 2.1                         |
+| Layer          | Choice                                              |
+|----------------|-----------------------------------------------------|
+| UI             | Jetpack Compose + Material 3                        |
+| DI             | Hilt (KSP)                                          |
+| Network        | Retrofit + OkHttp + kotlinx.serialization           |
+| Streaming      | Hand-rolled OkHttp SSE → `Flow<String>`             |
+| Persistence    | DataStore (session) + SharedPreferences (cookie jar)|
+| Biometrics     | AndroidX `BiometricPrompt`                          |
+| Bank linking   | Plaid Link Android SDK 5.x                          |
+| Document scan  | ML Kit Document Scanner                             |
+| Charts         | Compose `Canvas`                                    |
+| Build          | Gradle 8.10 + AGP 8.7 + Kotlin 2.1                  |
 
 ## Configuration
 
-The server host is set via `buildConfigField` in `app/build.gradle.kts`:
+The server host is a `buildConfigField` in `app/build.gradle.kts`:
 
 ```kotlin
 buildConfigField("String", "NBLEDGER_HOST", "\"https://api.nobleledger.com\"")
 ```
 
-For local dev against `localhost:8080`, override it in a `debug` build type or product flavor.
+For local dev against `localhost:8080`, override it in the `debug` build type —
+and note `usesCleartextTraffic` is `false`, so plain HTTP needs a network
+security config as well.
 
-## License
+## Tests
 
-This project follows the original NBLendger iOS project's license. See the source repo.
+`./gradlew testDebugUnitTest` runs the ported accounting logic: the operating
+statement's sign convention and exclusions, the fund position report's
+treatment of missing targets, the budget generator/spread math, and the wire
+shapes that have broken this app before (string-encoded numerics, nullable
+`gl_child`, the retired `booked` flag). These mirror `nbledgerTests/` on iOS.
+
+See [`PORTING_NOTES.md`](./PORTING_NOTES.md) for the iOS→Android mapping and
+the decisions that differ.

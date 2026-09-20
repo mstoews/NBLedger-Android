@@ -1,139 +1,152 @@
 package com.nobleledger.mobile.ui.receivables
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nobleledger.mobile.data.model.ArCustomer
-import com.nobleledger.mobile.ui.common.CenteredLoader
 import com.nobleledger.mobile.ui.common.ConfirmDialog
-import com.nobleledger.mobile.ui.common.DetailHeaderBar
+import com.nobleledger.mobile.ui.common.DetailRow
 import com.nobleledger.mobile.ui.common.EmptyView
 import com.nobleledger.mobile.ui.common.ErrorView
-import com.nobleledger.mobile.ui.common.LabeledRow
-import com.nobleledger.mobile.ui.common.SectionCard
-import com.nobleledger.mobile.ui.common.SectionHeader
-import com.nobleledger.mobile.ui.common.StatusChip
-
-@Composable
-fun CustomerMaintenanceScreen(
-    onBack: () -> Unit,
-    vm: CustomerListViewModel = hiltViewModel(),
-) {
-    var selected by remember { mutableStateOf<ArCustomer?>(null) }
-    var showCreate by remember { mutableStateOf(false) }
-    var editTarget by remember { mutableStateOf<ArCustomer?>(null) }
-
-    Column(Modifier.fillMaxSize()) {
-        DetailHeaderBar(title = "AR Customers", onBack = onBack)
-        when (val c = selected) {
-            null -> CustomerListView(
-                vm = vm,
-                onSelect = { selected = it },
-                onCreateClick = { showCreate = true },
-            )
-            else -> CustomerDetailView(
-                customer = c,
-                onBack = {
-                    selected = null
-                    vm.refresh()
-                },
-                onEdit = { editTarget = c },
-            )
-        }
-    }
-
-    if (showCreate) {
-        CustomerFormSheet(
-            existing = null,
-            onDismiss = { showCreate = false },
-            onSaved = {
-                showCreate = false
-                vm.refresh()
-            },
-        )
-    }
-    editTarget?.let { target ->
-        CustomerFormSheet(
-            existing = target,
-            onDismiss = { editTarget = null },
-            onSaved = {
-                editTarget = null
-                selected = null
-                vm.refresh()
-            },
-        )
-    }
-}
+import com.nobleledger.mobile.ui.common.FormField
+import com.nobleledger.mobile.ui.common.NobleCard
+import com.nobleledger.mobile.ui.common.SectionLabel
+import com.nobleledger.mobile.ui.common.StatusPill
+import com.nobleledger.mobile.ui.common.SuccessPill
+import com.nobleledger.mobile.ui.payables.asWholeNumber
+import com.nobleledger.mobile.ui.theme.NobleWarn
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CustomerListView(
-    vm: CustomerListViewModel,
-    onSelect: (ArCustomer) -> Unit,
-    onCreateClick: () -> Unit,
+fun CustomerMaintenanceScreen(
+    onBack: () -> Unit,
+    vm: CustomerMaintenanceViewModel = hiltViewModel(),
 ) {
-    val state by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf<ArCustomer?>(null) }
+    var editing by remember { mutableStateOf<ArCustomer?>(null) }
+    var creating by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            FilterTabs(state.filter, onSelect = { vm.setFilter(it) })
+    BackHandler(onBack = onBack)
+
+    if (creating || editing != null) {
+        val customer = editing
+        CustomerFormScreen(
+            customer = customer,
+            ui = ui,
+            onDismiss = {
+                vm.clearFormError()
+                creating = false
+                editing = null
+            },
+            onSubmit = { form ->
+                val done = {
+                    creating = false
+                    editing = null
+                    selected = null
+                }
+                if (customer == null) vm.create(form, done) else vm.update(customer, form, done)
+            },
+        )
+        return
+    }
+
+    selected?.let { customer ->
+        CustomerDetailScreen(
+            customer = customer,
+            ui = ui,
+            onBack = { selected = null },
+            onEdit = { editing = customer },
+            onDelete = { vm.delete(customer) { selected = null } },
+        )
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("AR Customers") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = { creating = true }) {
+                Icon(Icons.Filled.Add, contentDescription = "New customer")
+            }
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            SingleChoiceSegmentedButtonRow(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                CustomerFilterTab.entries.forEachIndexed { index, tab ->
+                    SegmentedButton(
+                        selected = ui.filter == tab,
+                        onClick = { vm.setFilter(tab) },
+                        shape = SegmentedButtonDefaults.itemShape(index, CustomerFilterTab.entries.size),
+                    ) {
+                        Text(tab.label, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
             OutlinedTextField(
-                value = state.search,
-                onValueChange = { vm.setSearch(it) },
-                label = { Text("Search customers") },
+                value = ui.search,
+                onValueChange = vm::setSearch,
+                placeholder = { Text("Search customers") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -141,391 +154,284 @@ private fun CustomerListView(
             )
 
             PullToRefreshBox(
-                isRefreshing = state.isLoading,
-                onRefresh = { vm.refresh() },
+                isRefreshing = ui.isLoading,
+                onRefresh = vm::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
-                    state.isLoading && state.customers.isEmpty() ->
-                        CenteredLoader("Loading customers…")
-                    state.error != null && state.customers.isEmpty() ->
-                        ErrorView(state.error!!) { vm.refresh() }
-                    state.filtered.isEmpty() ->
+                    ui.error != null && ui.customers.isEmpty() ->
+                        ErrorView(ui.error!!, onRetry = vm::refresh)
+
+                    ui.filtered.isEmpty() && !ui.isLoading ->
                         EmptyView(Icons.Filled.Groups, "No customers found.")
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 4.dp),
-                    ) {
-                        items(state.filtered, key = { it.customerId }) { customer ->
-                            CustomerRow(customer, onClick = { onSelect(customer) })
-                            HorizontalDivider()
+
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(ui.filtered, key = { it.customerId }) { customer ->
+                            CustomerRow(customer, Modifier.clickable { selected = customer })
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
                         item { Spacer(Modifier.height(80.dp)) }
                     }
                 }
             }
         }
-
-        ExtendedFloatingActionButton(
-            onClick = onCreateClick,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-            text = { Text("New Customer") },
-        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FilterTabs(selected: CustomerFilterTab, onSelect: (CustomerFilterTab) -> Unit) {
-    SingleChoiceSegmentedButtonRow(
-        modifier = Modifier
+private fun CustomerRow(customer: ArCustomer, modifier: Modifier = Modifier) {
+    Row(
+        modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tabs = CustomerFilterTab.entries
-        tabs.forEachIndexed { idx, tab ->
-            SegmentedButton(
-                selected = selected == tab,
-                onClick = { onSelect(tab) },
-                shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
+        Column(Modifier.weight(1f)) {
+            Text(customer.customerName, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(tab.label)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CustomerRow(customer: ArCustomer, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = Color.Transparent) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(customer.customerName, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 2.dp),
-                ) {
+                Text(
+                    customer.customerId,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                customer.customerStatus?.let { CustomerStatusBadge(it) }
+                customer.customerType?.let {
                     Text(
-                        customer.customerId,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    customer.customerStatus?.let {
-                        Spacer(Modifier.width(6.dp))
-                        val active = it.uppercase() == "ACTIVE"
-                        StatusChip(it, if (active) Color(0xFF2E7D32) else Color(0xFF616161))
-                    }
-                    customer.customerType?.let {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        )
-                    }
                 }
             }
-            if (!customer.customerPhone.isNullOrEmpty()) {
-                Icon(
-                    Icons.Filled.Phone,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                )
-            }
         }
     }
 }
 
-// ═══ Detail ═════════════════════════════════════════════════════════════════
-
 @Composable
-private fun CustomerDetailView(
+private fun CustomerStatusBadge(status: String) {
+    if (status.uppercase() == "ACTIVE") {
+        SuccessPill(status)
+    } else {
+        StatusPill(
+            status,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            background = MaterialTheme.colorScheme.surfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomerDetailScreen(
     customer: ArCustomer,
+    ui: CustomerMaintenanceUiState,
     onBack: () -> Unit,
     onEdit: () -> Unit,
-    deleteVm: CustomerDeleteViewModel = hiltViewModel(),
+    onDelete: () -> Unit,
 ) {
-    var showDelete by remember { mutableStateOf(false) }
-    val error by deleteVm.error.collectAsState()
-    val deleted by deleteVm.deleted.collectAsState()
-    LaunchedEffect(deleted) { if (deleted) onBack() }
+    var confirmDelete by remember { mutableStateOf(false) }
+    BackHandler(onBack = onBack)
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(
-            customer.displayName,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        ContactSection(customer)
-        AddressSection(customer)
-        AccountLinksSection(customer)
-        InfoSection(customer)
-        error?.let {
-            Text(
-                it,
-                color = Color(0xFFC62828),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(customer.displayName) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit customer")
+                    }
+                },
             )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionLabel("Contact", Modifier.padding(top = 8.dp, start = 4.dp))
+            NobleCard(padding = 14.dp) {
+                DetailRow("Customer ID", customer.customerId)
+                DetailRow("Name", customer.customerName)
+                customer.customerShortName?.let { DetailRow("Short Name", it) }
+                customer.customerContact?.let { DetailRow("Contact", it) }
+                customer.customerPhone?.let { DetailRow("Phone", it) }
+                customer.customerFax?.let { DetailRow("Fax", it) }
+            }
+
+            SectionLabel("Address", Modifier.padding(top = 12.dp, start = 4.dp))
+            NobleCard(padding = 14.dp) {
+                customer.customerAddress1?.let { DetailRow("Address 1", it) }
+                customer.customerAddress2?.let { DetailRow("Address 2", it) }
+                customer.customerAddress3?.let { DetailRow("Address 3", it) }
+                customer.customerPostalCode?.let { DetailRow("Postal Code", it) }
+            }
+
+            SectionLabel("Account links", Modifier.padding(top = 12.dp, start = 4.dp))
+            NobleCard(padding = 14.dp) {
+                DetailRow("Account", customer.customerAccount.asWholeNumber())
+                DetailRow("Child", customer.customerChild.asWholeNumber())
+                DetailRow("VAT Account", customer.customerVatAccount.asWholeNumber())
+                DetailRow("VAT Child", customer.customerVatChild.asWholeNumber())
+                DetailRow("AP Account", customer.customerApAccount.asWholeNumber())
+                DetailRow("AP Child", customer.customerApChild.asWholeNumber())
+            }
+
+            SectionLabel("Info", Modifier.padding(top = 12.dp, start = 4.dp))
+            NobleCard(padding = 14.dp) {
+                customer.customerType?.let { DetailRow("Type", it) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Status",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    customer.customerStatus?.let { CustomerStatusBadge(it) }
+                }
+                DetailRow("Terms (days)", customer.customerTerms.asWholeNumber())
+                customer.customerDescription?.let { DetailRow("Description", it) }
+            }
+
+            ui.formError?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NobleWarn,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+
+            TextButton(
+                onClick = { confirmDelete = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = null, tint = NobleWarn)
+                Text("  Delete Customer", color = NobleWarn)
+            }
+
+            Spacer(Modifier.height(32.dp))
         }
-        ActionsSection(onEdit = onEdit, onDelete = { showDelete = true })
-        Spacer(Modifier.height(24.dp))
     }
 
-    if (showDelete) {
+    if (confirmDelete) {
         ConfirmDialog(
             title = "Delete this customer?",
             confirmLabel = "Delete",
             isDestructive = true,
-            onConfirm = { showDelete = false; deleteVm.delete(customer.customerId) },
-            onDismiss = { showDelete = false },
+            onConfirm = {
+                confirmDelete = false
+                onDelete()
+            },
+            onDismiss = { confirmDelete = false },
         )
     }
 }
 
-@Composable
-private fun ContactSection(c: ArCustomer) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Contact")
-        SectionCard {
-            LabeledRow("Customer ID", c.customerId)
-            LabeledRow("Name", c.customerName)
-            c.customerShortName?.let { LabeledRow("Short Name", it) }
-            c.customerContact?.let { LabeledRow("Contact", it) }
-            c.customerPhone?.let { LabeledRow("Phone", it) }
-            c.customerFax?.let { LabeledRow("Fax", it) }
-        }
-    }
-}
-
-@Composable
-private fun AddressSection(c: ArCustomer) {
-    if (listOf(c.customerAddress1, c.customerAddress2, c.customerAddress3, c.customerPostalCode)
-            .all { it.isNullOrBlank() }) return
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Address")
-        SectionCard {
-            c.customerAddress1?.let { LabeledRow("Address 1", it) }
-            c.customerAddress2?.let { LabeledRow("Address 2", it) }
-            c.customerAddress3?.let { LabeledRow("Address 3", it) }
-            c.customerPostalCode?.let { LabeledRow("Postal Code", it) }
-        }
-    }
-}
-
-@Composable
-private fun AccountLinksSection(c: ArCustomer) {
-    val hasAny = listOf(
-        c.customerAccount, c.customerChild, c.customerVatAccount,
-        c.customerVatChild, c.customerApAccount, c.customerApChild,
-    ).any { it != null }
-    if (!hasAny) return
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Account Links")
-        SectionCard {
-            c.customerAccount?.let { LabeledRow("Account", it.toLong0()) }
-            c.customerChild?.let { LabeledRow("Child", it.toLong0()) }
-            c.customerVatAccount?.let { LabeledRow("VAT Account", it.toLong0()) }
-            c.customerVatChild?.let { LabeledRow("VAT Child", it.toLong0()) }
-            c.customerApAccount?.let { LabeledRow("AR Account", it.toLong0()) }
-            c.customerApChild?.let { LabeledRow("AR Child", it.toLong0()) }
-        }
-    }
-}
-
-@Composable
-private fun InfoSection(c: ArCustomer) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Info")
-        SectionCard {
-            c.customerType?.let { LabeledRow("Type", it) }
-            c.customerStatus?.let {
-                val active = it.uppercase() == "ACTIVE"
-                LabeledRow("Status") {
-                    StatusChip(it, if (active) Color(0xFF2E7D32) else Color(0xFF616161))
-                }
-            }
-            c.customerTerms?.let { LabeledRow("Terms (days)", it.toLong0()) }
-            c.customerDescription?.let { LabeledRow("Description", it) }
-        }
-    }
-}
-
-@Composable
-private fun ActionsSection(onEdit: () -> Unit, onDelete: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionHeader("Actions")
-        SectionCard {
-            ActionRow("Edit Customer", Icons.Filled.Edit, onClick = onEdit)
-            HorizontalDivider()
-            ActionRow("Delete Customer", Icons.Filled.Delete, destructive = true, onClick = onDelete)
-        }
-    }
-}
-
-@Composable
-private fun ActionRow(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val color = if (destructive) Color(0xFFC62828) else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, color = Color.Transparent) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(label, color = color, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-// ═══ Form sheet ═════════════════════════════════════════════════════════════
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CustomerFormSheet(
-    existing: ArCustomer?,
+private fun CustomerFormScreen(
+    customer: ArCustomer?,
+    ui: CustomerMaintenanceUiState,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit,
-    vm: CustomerFormViewModel = hiltViewModel(),
+    onSubmit: (CustomerForm) -> Unit,
 ) {
-    val state by vm.ui.collectAsState()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    LaunchedEffect(existing?.customerId) {
-        if (existing == null) vm.resetForCreate() else vm.loadForEdit(existing)
+    var form by remember(customer?.customerId) {
+        mutableStateOf(customer?.let { CustomerForm.from(it) } ?: CustomerForm())
     }
-    LaunchedEffect(state.saved) { if (state.saved) onSaved() }
+    val isEditing = customer != null
+    BackHandler(onBack = onDismiss)
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(if (state.isEditing) "Edit Customer" else "New Customer") },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Filled.Close, contentDescription = "Cancel")
-                        }
-                    },
-                )
-            },
-        ) { padding ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                FormSectionHeader("Contact")
-                if (!state.isEditing) {
-                    FormField("Customer ID *", state.customerId) { v ->
-                        vm.update { it.copy(customerId = v) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(if (isEditing) "Edit Customer" else "New Customer") },
+                navigationIcon = {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Cancel")
                     }
-                }
-                FormField("Name *", state.customerName) { v -> vm.update { it.copy(customerName = v) } }
-                FormField("Short Name", state.shortName) { v -> vm.update { it.copy(shortName = v) } }
-                FormField("Contact", state.contact) { v -> vm.update { it.copy(contact = v) } }
-                FormField("Phone", state.phone, kb = KeyboardType.Phone) { v -> vm.update { it.copy(phone = v) } }
-                FormField("Fax", state.fax, kb = KeyboardType.Phone) { v -> vm.update { it.copy(fax = v) } }
-
-                FormSectionHeader("Address")
-                FormField("Address 1", state.address1) { v -> vm.update { it.copy(address1 = v) } }
-                FormField("Address 2", state.address2) { v -> vm.update { it.copy(address2 = v) } }
-                FormField("Address 3", state.address3) { v -> vm.update { it.copy(address3 = v) } }
-                FormField("Postal Code", state.postalCode) { v -> vm.update { it.copy(postalCode = v) } }
-
-                FormSectionHeader("Account Links")
-                FormField("Account", state.account, kb = KeyboardType.Number) { v -> vm.update { it.copy(account = v) } }
-                FormField("Child", state.child, kb = KeyboardType.Number) { v -> vm.update { it.copy(child = v) } }
-                FormField("VAT Account", state.vatAccount, kb = KeyboardType.Number) { v -> vm.update { it.copy(vatAccount = v) } }
-                FormField("VAT Child", state.vatChild, kb = KeyboardType.Number) { v -> vm.update { it.copy(vatChild = v) } }
-                FormField("AR Account", state.arAccount, kb = KeyboardType.Number) { v -> vm.update { it.copy(arAccount = v) } }
-                FormField("AR Child", state.arChild, kb = KeyboardType.Number) { v -> vm.update { it.copy(arChild = v) } }
-
-                FormSectionHeader("Info")
-                FormField("Type", state.customerType) { v -> vm.update { it.copy(customerType = v) } }
-                FormField("Status", state.status) { v -> vm.update { it.copy(status = v) } }
-                FormField("Terms (days)", state.terms, kb = KeyboardType.Number) { v ->
-                    vm.update { it.copy(terms = v) }
-                }
-                FormField("Description", state.description) { v -> vm.update { it.copy(description = v) } }
-
-                Button(
-                    onClick = { vm.submit() },
-                    enabled = !state.isSubmitting &&
-                        state.customerName.isNotBlank() &&
-                        (state.isEditing || state.customerId.isNotBlank()),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(48.dp),
-                ) {
-                    if (state.isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                    } else {
-                        Text(if (state.isEditing) "Save" else "Create")
+                },
+                actions = {
+                    TextButton(
+                        onClick = { onSubmit(form) },
+                        enabled = !ui.isSubmitting &&
+                            form.name.isNotBlank() && form.customerId.isNotBlank(),
+                    ) {
+                        Text(if (isEditing) "Save" else "Create")
                     }
-                }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionLabel("Contact", Modifier.padding(top = 8.dp, start = 4.dp))
+            FormField(
+                "Customer ID *",
+                form.customerId,
+                { form = form.copy(customerId = it) },
+                // The id is the primary key: changing it on an existing row
+                // would address a different customer, not rename this one.
+                enabled = !isEditing,
+            )
+            FormField("Name *", form.name, { form = form.copy(name = it) })
+            FormField("Short Name", form.shortName, { form = form.copy(shortName = it) })
+            FormField("Contact", form.contact, { form = form.copy(contact = it) })
+            FormField("Phone", form.phone, { form = form.copy(phone = it) }, keyboardType = KeyboardType.Phone)
+            FormField("Fax", form.fax, { form = form.copy(fax = it) }, keyboardType = KeyboardType.Phone)
 
-                state.error?.let {
-                    Text(
-                        it,
-                        color = Color(0xFFC62828),
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+            SectionLabel("Address", Modifier.padding(top = 12.dp, start = 4.dp))
+            FormField("Address 1", form.address1, { form = form.copy(address1 = it) })
+            FormField("Address 2", form.address2, { form = form.copy(address2 = it) })
+            FormField("Address 3", form.address3, { form = form.copy(address3 = it) })
+            FormField("Postal Code", form.postalCode, { form = form.copy(postalCode = it) })
+
+            SectionLabel("Account links", Modifier.padding(top = 12.dp, start = 4.dp))
+            FormField("Account", form.account, { form = form.copy(account = it) }, keyboardType = KeyboardType.Number)
+            FormField("Child", form.child, { form = form.copy(child = it) }, keyboardType = KeyboardType.Number)
+            FormField("VAT Account", form.vatAccount, { form = form.copy(vatAccount = it) }, keyboardType = KeyboardType.Number)
+            FormField("VAT Child", form.vatChild, { form = form.copy(vatChild = it) }, keyboardType = KeyboardType.Number)
+            FormField("AP Account", form.apAccount, { form = form.copy(apAccount = it) }, keyboardType = KeyboardType.Number)
+            FormField("AP Child", form.apChild, { form = form.copy(apChild = it) }, keyboardType = KeyboardType.Number)
+
+            SectionLabel("Info", Modifier.padding(top = 12.dp, start = 4.dp))
+            FormField("Type", form.type, { form = form.copy(type = it) })
+            FormField("Status", form.status, { form = form.copy(status = it) })
+            FormField("Terms (days)", form.terms, { form = form.copy(terms = it) }, keyboardType = KeyboardType.Number)
+            FormField("Description", form.description, { form = form.copy(description = it) })
+
+            ui.formError?.let { message ->
+                Text(message, style = MaterialTheme.typography.bodyMedium, color = NobleWarn)
+                if (ui.isConflict) {
+                    TextButton(onClick = onDismiss) { Text("Discard & reload") }
                 }
-                Spacer(Modifier.height(32.dp))
             }
+
+            Spacer(Modifier.height(48.dp))
         }
     }
-}
-
-@Composable
-private fun FormSectionHeader(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-    )
-}
-
-@Composable
-private fun FormField(
-    label: String,
-    value: String,
-    kb: KeyboardType = KeyboardType.Text,
-    onChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = kb),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-    )
 }

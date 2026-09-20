@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 /**
@@ -35,6 +36,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class AgentStreamClient @Inject constructor(
+    @Named(com.nobleledger.mobile.di.NetworkModule.API_CLIENT)
     private val httpClient: OkHttpClient,
     private val authStore: AuthStore,
     private val json: Json,
@@ -43,8 +45,12 @@ class AgentStreamClient @Inject constructor(
 
     fun streamAgentMessage(messages: List<ChatMessage>): Flow<String> = flow {
         val token = authStore.getTokenBlocking()
-        val tenant = authStore.getTenantBlocking().ifEmpty { "public" }
-        val url = "${com.nobleledger.mobile.BuildConfig.NBLEDGER_HOST}/$tenant/v1/agent/chat"
+        // No "public" fallback: that schema is the template every tenant is
+        // cloned from, and the server refuses it. No tenant means no session.
+        val tenant = authStore.getTenantBlocking()
+        if (tenant.isEmpty()) return@flow
+        val host = com.nobleledger.mobile.BuildConfig.NBLEDGER_HOST.trimEnd('/')
+        val url = "$host/$tenant/v1/agent/chat"
 
         val bodyJson = json.encodeToString(AgentRequest.serializer(), AgentRequest(messages))
         val request = Request.Builder()

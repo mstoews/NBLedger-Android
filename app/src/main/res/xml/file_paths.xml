@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only the documents folder inside the app's cache is shared, and only for as
+  long as a viewer holds the grant. Ledger attachments are downloaded there
+  from a short-lived signed URL and deleted once the viewer closes.
+-->
+<paths>
+    <cache-path
+        name="documents"
+        path="documents/" />
+</paths>

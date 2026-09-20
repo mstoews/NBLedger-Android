@@ -1,138 +1,285 @@
 package com.nobleledger.mobile.ui.auth
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.nobleledger.mobile.ui.theme.BrandAccent
-import com.nobleledger.mobile.ui.theme.BrandDeep
-import com.nobleledger.mobile.ui.theme.BrandMid
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nobleledger.mobile.BuildConfig
+import com.nobleledger.mobile.R
+import com.nobleledger.mobile.ui.theme.NobleAuthGradient
+import com.nobleledger.mobile.ui.theme.NobleEmeraldBright
+import com.nobleledger.mobile.ui.theme.NobleEmeraldOnDark
+import com.nobleledger.mobile.ui.theme.NobleSlate
+import com.nobleledger.mobile.ui.theme.NobleSlateInk
+import com.nobleledger.mobile.ui.theme.NobleSlateMuted
+import com.nobleledger.mobile.ui.theme.NobleWarnSoft
 
+/**
+ * Branded login: emerald/slate gradient, framed crown, and a remembered
+ * workspace card.
+ *
+ * Auth is the server's session contract — POST /v1/auth/login returns an opaque
+ * session token plus an HttpOnly refresh cookie.
+ */
 @Composable
 fun LoginScreen(
-    vm: LoginViewModel = hiltViewModel(),
     onLoggedIn: () -> Unit,
+    vm: LoginViewModel = hiltViewModel(),
 ) {
-    val state by vm.ui.collectAsState()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val buttonInteraction = remember { MutableInteractionSource() }
 
-    LaunchedEffect(state.isSuccess) {
-        if (state.isSuccess) onLoggedIn()
+    LaunchedEffect(ui.isSuccess) {
+        if (ui.isSuccess) onLoggedIn()
     }
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(BrandDeep, BrandMid),
-                )
-            )
+            .background(NobleAuthGradient)
     ) {
         Column(
             Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(60.dp))
+
+            CrownLockup()
 
             Text(
-                text = "Noble Ledger",
-                color = Color.White,
+                "Noble Ledger",
+                style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
-                fontSize = 34.sp,
+                color = Color.White,
+                modifier = Modifier.padding(top = 14.dp),
             )
             Text(
-                text = "Sign in to your account",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 14.sp,
+                "Accounting for condominium corporations",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NobleSlateMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 3.dp),
             )
 
-            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier
+                    .padding(top = 28.dp)
+                    .widthIn(max = 500.dp)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (ui.isEditingWorkspace) {
+                    LoginField(
+                        value = ui.workspace,
+                        onValueChange = vm::onWorkspace,
+                        placeholder = "Workspace",
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next,
+                        onImeAction = vm::commitWorkspace,
+                    )
+                } else {
+                    WorkspaceCard(
+                        name = ui.rememberedCompany.ifEmpty { ui.workspace },
+                        onChange = vm::editWorkspace,
+                    )
+                }
 
-            LoginField(
-                value = state.email,
-                onValueChange = vm::onEmail,
-                label = "Email",
-                keyboardType = KeyboardType.Email,
-            )
-            LoginField(
-                value = state.password,
-                onValueChange = vm::onPassword,
-                label = "Password",
-                keyboardType = KeyboardType.Password,
-                visualTransformation = PasswordVisualTransformation(),
-            )
-            LoginField(
-                value = state.companyId,
-                onValueChange = vm::onCompanyId,
-                label = "Company ID",
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Done,
-                onImeAction = { vm.login() },
-            )
+                LoginField(
+                    value = ui.email,
+                    onValueChange = vm::onEmail,
+                    placeholder = "Email address",
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                )
 
-            state.error?.let { err ->
-                Text(
-                    text = err,
-                    color = Color(0xFFFF6B6B),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+                LoginField(
+                    value = ui.password,
+                    onValueChange = vm::onPassword,
+                    placeholder = "Password",
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Go,
+                    isPassword = true,
+                    onImeAction = vm::login,
                 )
             }
 
-            Button(
-                onClick = { vm.login() },
-                enabled = state.isFormComplete && !state.isLoading,
-                modifier = Modifier
+            ui.error?.let { message ->
+                Text(
+                    message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NobleWarnSoft,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .widthIn(max = 500.dp),
+                )
+            }
+
+            Box(
+                Modifier
+                    .padding(top = 16.dp)
+                    .widthIn(max = 500.dp)
                     .fillMaxWidth()
-                    .height(48.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = BrandAccent,
-                    contentColor = Color.White,
-                    disabledContainerColor = Color.White.copy(alpha = 0.25f),
-                    disabledContentColor = Color.White.copy(alpha = 0.6f),
-                ),
+                    .background(
+                        if (ui.canLogIn) NobleEmeraldBright else NobleEmeraldBright.copy(alpha = 0.4f),
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable(
+                        // No ripple: the button is a painted box over the
+                        // gradient rather than a Material surface, and a
+                        // ripple there reads as a rendering fault.
+                        interactionSource = buttonInteraction,
+                        indication = null,
+                        enabled = ui.canLogIn && !ui.isLoading,
+                        onClick = vm::login,
+                    )
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                if (state.isLoading) {
+                if (ui.isLoading) {
                     CircularProgressIndicator(
                         color = Color.White,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(22.dp),
                     )
                 } else {
-                    Text("Sign In", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Log In",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
                 }
             }
 
-            Spacer(Modifier.weight(2f))
+            if (ui.tenant.isEmpty()) {
+                Text(
+                    "Set your workspace to sign in.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+            }
+
+            Spacer(Modifier.height(32.dp))
+
+            Text(
+                "v${BuildConfig.VERSION_NAME}.${BuildConfig.VERSION_CODE}",
+                style = MaterialTheme.typography.labelSmall,
+                color = NobleSlateMuted.copy(alpha = 0.8f),
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CrownLockup(size: androidx.compose.ui.unit.Dp = 64.dp) {
+    Box(
+        Modifier
+            .size(size)
+            .background(NobleSlateInk.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .border(2.dp, NobleSlate, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_noble_crown),
+            contentDescription = null,
+            tint = NobleEmeraldOnDark,
+            modifier = Modifier.size(size * 0.625f),
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceCard(name: String, onChange: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(Color.White.copy(alpha = 0.07f), RoundedCornerShape(12.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+    ) {
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                Icons.Filled.Business,
+                contentDescription = null,
+                tint = NobleEmeraldOnDark,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Workspace",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NobleSlateMuted,
+                )
+                Text(
+                    name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+            TextButton(onClick = onChange) {
+                Text(
+                    "Change",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = NobleEmeraldOnDark,
+                )
+            }
         }
     }
 }
@@ -141,37 +288,39 @@ fun LoginScreen(
 private fun LoginField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
+    placeholder: String,
     keyboardType: KeyboardType,
-    visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
-        androidx.compose.ui.text.input.VisualTransformation.None,
-    imeAction: ImeAction = ImeAction.Next,
+    imeAction: ImeAction,
+    isPassword: Boolean = false,
     onImeAction: () -> Unit = {},
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        placeholder = { Text(placeholder, color = NobleSlateMuted) },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-        visualTransformation = visualTransformation,
+        shape = RoundedCornerShape(12.dp),
+        visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
             keyboardType = keyboardType,
             imeAction = imeAction,
             autoCorrectEnabled = false,
         ),
-        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-            onDone = { onImeAction() },
+        keyboardActions = KeyboardActions(
             onNext = { onImeAction() },
+            onGo = { onImeAction() },
+            onDone = { onImeAction() },
         ),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Color.White,
-            unfocusedBorderColor = Color.White.copy(alpha = 0.5f),
-            focusedLabelColor = Color.White,
-            unfocusedLabelColor = Color.White.copy(alpha = 0.7f),
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
-            cursorColor = Color.White,
+            cursorColor = NobleEmeraldOnDark,
+            focusedContainerColor = Color.White.copy(alpha = 0.07f),
+            unfocusedContainerColor = Color.White.copy(alpha = 0.07f),
+            focusedBorderColor = Color.White.copy(alpha = 0.30f),
+            unfocusedBorderColor = Color.White.copy(alpha = 0.13f),
         ),
+        modifier = Modifier.fillMaxWidth(),
     )
 }
+

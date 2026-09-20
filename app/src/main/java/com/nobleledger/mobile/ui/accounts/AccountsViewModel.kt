@@ -3,6 +3,7 @@ package com.nobleledger.mobile.ui.accounts
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nobleledger.mobile.data.model.Account
+import com.nobleledger.mobile.data.remote.userMessage
 import com.nobleledger.mobile.data.repository.LedgerRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,17 +29,18 @@ class AccountsViewModel @Inject constructor(
     private val _ui = MutableStateFlow(AccountsUiState())
     val ui: StateFlow<AccountsUiState> = _ui.asStateFlow()
 
-    init { refresh() }
+    init {
+        refresh()
+    }
 
     fun refresh() {
         _ui.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
-            try {
-                val accts = ledger.accounts()
-                _ui.update { it.copy(accounts = accts, isLoading = false) }
-            } catch (t: Throwable) {
-                _ui.update { it.copy(isLoading = false, error = t.localizedMessage) }
-            }
+            runCatching { ledger.accounts() }
+                .onSuccess { list -> _ui.update { it.copy(accounts = list, isLoading = false) } }
+                .onFailure { error ->
+                    _ui.update { it.copy(isLoading = false, error = error.userMessage()) }
+                }
         }
     }
 }

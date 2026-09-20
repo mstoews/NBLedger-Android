@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Do not back up auth tokens -->
+    <!--
+      Credentials never leave the device. The DataStore holds the session
+      token and tenant; the cookie jar holds the HttpOnly refresh cookie,
+      which this process cannot read but can still replay.
+    -->
     <exclude domain="file" path="datastore/auth.preferences_pb" />
+    <exclude domain="sharedpref" path="session_cookies.xml" />
 </full-backup-content>

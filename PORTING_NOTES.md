@@ -1,125 +1,135 @@
-# Porting Notes: iOS Noble Ledger → Android
+# Porting notes: Noble Ledger iOS → Android
 
-Generated starting from `NBLendger/nbledger/` (~8,900 LOC of Swift/SwiftUI, 16 files) against the same REST backend.
+The Android app is a full port of `noble-mobile-ios/nbledger` (~15,700 lines of
+Swift/SwiftUI, 33 files) against the same REST backend. Every iOS view has a
+counterpart; the API contract, the accounting, and the sign conventions are the
+same on both sides.
 
 ## Platform mapping
 
-| iOS / SwiftUI                                          | Android equivalent used here                          |
-|--------------------------------------------------------|--------------------------------------------------------|
-| SwiftUI                                                | Jetpack Compose + Material 3                           |
-| `@Observable` class / `@State`                         | `ViewModel` + `StateFlow` + `collectAsState`           |
-| `@Environment(APIService.self)`                        | Hilt `@Inject` + `@HiltViewModel`                      |
-| `@AppStorage` / `UserDefaults`                         | DataStore Preferences (`AuthStore`)                    |
-| `URLSession` + `async/await`                           | Retrofit + OkHttp + coroutines                         |
-| `JSONEncoder`/`Codable` + `CodingKeys`                 | kotlinx.serialization + `@SerialName`                  |
-| `decodeFlexibleDouble` helper (`pgtype.Numeric`)       | `FlexibleDoubleSerializer`                             |
-| `AsyncStream<String>` for SSE                          | `Flow<String>` in `AgentStreamClient`                  |
-| `LocalAuthentication` / `LAContext` / Face ID          | AndroidX `BiometricPrompt`                             |
-| `NavigationStack` / `TabView`                          | `NavHost` + `NavigationBar`                            |
-| `sheet(...)`                                           | `ModalBottomSheet`                                     |
-| `VNDocumentCameraViewController` (VisionKit)           | ML Kit Document Scanner (TODO — in Invoices stub)      |
-| `LinkKit` (Plaid iOS)                                  | `com.plaid.link:sdk-core` (dependency wired; launcher stubbed) |
-| `onUnauthorized` / `onSessionExpired` closures         | `AuthEventBus` (SharedFlow)                            |
-| `.currency(code:)` number format                       | `NumberFormat.getCurrencyInstance` in `util/Formatters.kt` |
-| `#Preview`                                             | `@Preview` (not yet added per-screen)                  |
+| iOS / SwiftUI                                | Android equivalent                                |
+|----------------------------------------------|---------------------------------------------------|
+| SwiftUI                                      | Jetpack Compose + Material 3                      |
+| `@Observable` class / `@State`               | `ViewModel` + `StateFlow` + `collectAsStateWithLifecycle` |
+| `@Environment(APIService.self)`              | Hilt `@Inject` + `@HiltViewModel`                 |
+| `@AppStorage` / `UserDefaults`               | DataStore Preferences (`AuthStore`)               |
+| `URLSession` + `async/await`                 | Retrofit + OkHttp + coroutines                    |
+| HttpOnly refresh cookie in `HTTPCookieStorage` | `SessionCookieJar` (SharedPreferences-backed)   |
+| `Codable` + `CodingKeys`                     | kotlinx.serialization + `@SerialName`             |
+| `decodeFlexibleDouble` (`pgtype.Numeric`)    | `FlexibleDoubleSerializer` / `StrictFlexibleDoubleSerializer` |
+| `AsyncStream<String>` for SSE                | `Flow<String>` in `AgentStreamClient`             |
+| `LocalAuthentication` / `LAContext`          | AndroidX `BiometricPrompt`                        |
+| `BiometricGate.confirm`                      | `BiometricGate.confirm` (device credential allowed) |
+| `NavigationStack` / `TabView`                | `NavHost` + `NavigationBar`                       |
+| `sheet(...)` / `fullScreenCover(...)`        | `ModalBottomSheet` / full-screen `Surface`        |
+| `VNDocumentCameraViewController` (VisionKit) | ML Kit Document Scanner                           |
+| QuickLook preview                            | `FileProvider` + `ACTION_VIEW`                    |
+| `LinkKit` (Plaid iOS)                        | `com.plaid.link:sdk-core` + `OpenPlaidLink` contract |
+| Swift Charts                                 | Compose `Canvas` (`ui/budget/BudgetCharts.kt`)    |
+| `onUnauthorized` / `onSessionExpired`        | `AuthEventBus` (SharedFlow)                       |
+| `.currency(code:)`                           | `currencyFormat` in `util/Formatters.kt`          |
 
-## What's done
+## Where Android differs on purpose
 
-### Foundation
-- Gradle 8.10 + AGP 8.7 + Kotlin 2.1 + Compose compiler plugin
-- Version catalog (`gradle/libs.versions.toml`) — no loose version strings
-- Hilt + KSP, DataStore, Biometric, Plaid, Retrofit + kotlinx.serialization
-- ProGuard rules for serializable classes, Retrofit, Hilt, Plaid
-- Backup exclusion rules for the auth DataStore
-- Material 3 theme with dynamic colour + brand fallback matching the Swift gradient
+### Typed errors come from an interceptor, not each call site
+Swift's `request(...)` maps every non-2xx body to an `APIError`. Here that is
+`ErrorInterceptor`, registered as the **outermost** application interceptor so
+it observes the response *after* OkHttp's authenticator has had its chance to
+rotate and retry. A 401 that reaches it is therefore terminal. The one
+exception is the `/v1/auth` routes themselves: a 401 there is a failed login or
+a refused rotation, and emitting a session event would lock the app to a
+biometric screen whose only action is the rotation that just failed.
 
-### Data layer (all 50+ models)
-- `Account` (with all 36 period/previous/budget flexible-numeric fields)
-- Journals: `JournalHeader`, `JournalDetail`, `JournalEntry`, `GlEvidence`, `JournalTemplate`, `JournalTemplateDetail`, all create/book/close/clone/delete request DTOs, envelope `JournalIdResponse`
-- AP: `Vendor`, `ApVendor`, `CreateApVendorRequest`, `UpdateApVendorRequest`
-- AR: `ArCustomer`, `ArTransaction`, `ArTransactionDetail`, all related request DTOs
-- Payments: `Payment`, `PaymentEvent`, `PaymentDetail`, `PaymentTxnDetail`, all request DTOs
-- Banking: `BankAccount`, `BankTransaction`, Plaid `LinkTokenResponse`, `ExchangeTokenRequest`
-- AI: `ChatMessage`, `AgentRequest`, `AgentStreamEvent`, `InvoiceExtraction`
-- Helper: `FlexibleDoubleSerializer` handles Go `pgtype.Numeric` arriving as either JSON number or string
+### Single-flight refresh lives in the authenticator
+Swift collapses parallel rotations with a shared `refreshTask`. `TokenAuthenticator`
+does it with `@Synchronized` plus a "did someone else already rotate?" check on
+the token that was actually presented. The server treats a second presentation
+of the same refresh token as theft, so this is load-bearing on any screen that
+fires several reads at once — the dashboard fires six.
 
-### Network layer
-- `NobleLedgerApi` Retrofit interface — **all 61 endpoints** from `APIService.swift`
-- `AuthApi` for `/api/login` and `/api/token/refresh` (separate client, no auth interceptor)
-- `AuthInterceptor` — attaches `Authorization: Bearer <token>` to every request
-- `TokenAuthenticator` — OkHttp `Authenticator` that catches 401s, refreshes, and retries atomically; emits `AuthEvent.SessionExpired` on refresh failure (refresh token present) or `Unauthorized` (no refresh token)
-- `TenantUrlInterceptor` — rewrites plain paths like `read_journal_header` into `/{tenant}/v1/read_journal_header`; leaves `api/*` paths alone
-- `AgentStreamClient` — hand-rolled SSE parser for `/agent/chat`; reads `data: {...}` lines, decodes the event envelope, emits `type: "text"` chunks as a cold `Flow<String>`
-- `LoginResponseParser` — tolerates both flat (`name`, `email`, `company_name`) and nested (`user.name`, `company.name`) login response shapes, matching Swift's behaviour
+### The refresh credential is a cookie jar
+`refresh_token` never appears in a response body; the server sets it as an
+HttpOnly cookie. `SessionCookieJar` persists it so it survives a process
+restart, and `AuthRepository.logout()` clears it — that clear is the only way
+to discard the credential locally.
 
-### Auth
-- `AuthStore` (DataStore-backed) — session state exposed as `Flow<Session>`, synchronous blocking getters for interceptor use
-- `AuthEventBus` — replaces Swift's `onUnauthorized` / `onSessionExpired` closures on the root view
-- `AuthRepository` — wraps login + normalised persistence
+### `MainActivity` extends `FragmentActivity`
+`BiometricPrompt` requires one. With a plain `ComponentActivity` the unlock
+screen can never find a host and biometrics silently never fire.
 
-### UI (fully built)
-- **`LoginScreen`** — direct port of `LoginView.swift`: gradient background, three fields, loading state, error display, IME actions
-- **`BiometricLockScreen`** — autofires `BiometricPrompt` on entry (matches Swift's `.task { await authenticate() }`); on success unlocks; on failure shows Try Again + fallback to password login
-- **`AgentChatScreen` + `AgentChatViewModel`** — scrolling message list with auto-scroll, empty state with two quick-action buttons, input bar; SSE streaming via `AgentStreamClient.streamAgentMessage(...)`; both `closeAllOpenJournals` and `bookAllOpenJournals` quick actions ported 1:1
-- **`BankingScreen` + `BankingViewModel`** — accounts + transactions sections, pull-to-refresh, selected-account filter, currency formatting; Plaid connect button creates a link token but doesn't yet launch Plaid Link (see below)
-- **`SettingsScreen`** — session info display + logout with confirmation dialog
-- **`MainScaffold`** — Material 3 bottom nav with 8 tabs + FAB that opens AI chat as a modal sheet, matching Swift's floating button behaviour
+### A missing `target_balance` fails the read
+iOS throws rather than decoding a fund target's balance as zero, because a
+target of zero and no target are different values. Android matches that with
+`StrictFlexibleDoubleSerializer`: a null or unparseable `target_balance` fails
+the whole `fund_targets_list` decode instead of quietly presenting the fund as
+untargeted.
 
-### UI (stubbed)
-Five tabs show a placeholder that names the source Swift file to port from:
-- `DashboardScreen` ← `MainView.swift → DashboardView` (6 widgets: Financial Summary, AR Aging, AP Aging, Cash Flow, Budget vs Actual, Open Journals, Recent Entries)
-- `AccountsScreen` ← `LedgerView.swift` (hierarchical chart of accounts)
-- `JournalsScreen` ← `GLJournalView.swift` (list + detail + create + book/close/clone)
-- `InvoicesScreen` ← `InvoicesView.swift` (ML Kit Document Scanner swap required)
-- `PayablesScreen` ← `APPayablesView.swift`
-- `ReceivablesScreen` ← `ARReceivablesView.swift`
+### The scanner returns a PDF when it can
+VisionKit hands back page images and the iOS app uploads page one, telling the
+user the rest were dropped. ML Kit can return a multi-page PDF, so the capture
+flow prefers it and nothing is lost. PDFs skip AI analysis on both platforms
+(the analyse endpoint rejects them) and go straight to manual entry with the
+document still attached on save.
 
-## Known tripwires
+### Charts are hand-drawn
+There is no Compose equivalent of Swift Charts in this dependency set, and the
+three marks the budget screen needs — grouped bars, an actual/budget line pair,
+and a donut — are less code on a `Canvas` than a charting library would be
+configuration.
 
-### Plaid Link launcher is stubbed
-`BankingScreen` creates the link token via `/api/create_link_token` and stores it in the VM, but doesn't actually launch the Plaid flow. To finish: collect `state.linkToken` in the composable, and when non-null call:
+### No Material You dynamic colour
+The Noble palette is the brand. An emerald ledger recoloured by the user's
+wallpaper stops reading as the same product as the iOS app and the web, so
+`NBLedgerTheme` pins the palette and only honours light/dark.
 
-```kotlin
-val plaidLauncher = rememberLauncherForActivityResult(
-    contract = OpenPlaidLink(),
-    onResult = { result -> /* exchange publicToken → vm.exchangePublicToken(...) */ },
-)
-LaunchedEffect(state.linkToken) {
-    state.linkToken?.let {
-        plaidLauncher.launch(LinkTokenConfiguration.Builder().token(it).build())
-    }
-}
-```
+## Contract notes carried over
 
-See the Plaid Android quickstart for the exact result contract shape in the current SDK version.
+These are server-side facts the port has to respect; they are commented at each
+site but collected here because getting one wrong is silent:
 
-### VisionKit document scanner
-Swift uses `VNDocumentCameraViewController` via `UIViewControllerRepresentable`. Recommended replacement: **ML Kit Document Scanner** (`com.google.mlkit:document-scanner`) which gives the same crop/enhance UX. The resulting JPEG bytes go directly into `NobleLedgerApi.analyzeInvoice(AnalyzeInvoiceRequest(image = base64, mediaType = "image/jpeg"))`.
+- **No `public` tenant fallback.** `public` is the template schema every tenant
+  is cloned from and the server rejects it everywhere. An absent tenant means
+  no session, so `TenantUrlInterceptor` throws instead of addressing it.
+- **Numerics may arrive as strings.** Every `pgtype.Numeric` field goes through
+  a flexible serializer.
+- **`gl_child` is nullable.** A freshly linked bank account has no GL mapping;
+  that is a normal state, not an error.
+- **An aging bill has two lifecycles.** `status` is settlement (OPEN = unpaid),
+  `journal_status` is the GL lifecycle (OPEN = draft, CLOSED = posted). The
+  retired `booked` flag is no longer sent.
+- **Cash movements are signed the opposite way to Plaid.** Positive is an
+  inflow.
+- **`opening` repeats on all twelve period rows.** Summing the grid naively
+  gives twelve times the opening balance.
+- **`post_payment` is the only route that approves a payment.** Confirming and
+  posting are the same act; mobile never composes a payment line.
+- **Separation of duties is server-enforced.** The creator of a journal cannot
+  book, close, delete or clone it, and nobody can sign off their own bill. The
+  UI surfaces the server's own message rather than pre-empting the rule.
+- **OCC tokens are never synthesised.** A guarded write with no
+  `expected_updated_at` in hand re-reads the row (`resolveOccToken`); it never
+  sends `now()` or an empty string.
 
-### No local caching / offline mode yet
-Mirrors the Swift app — everything is live-fetched. If you want offline, add Room and have repositories cache responses.
+## What is not implemented
 
-### Preview functions are not included
-I didn't generate `@Preview` composables for the built screens. Worth adding after the first successful build so you can iterate design-first.
+- **MFA.** `POST /v1/auth/login` can answer with a challenge instead of a
+  session. Completing it needs `/v1/auth/mfa/select` and `/mfa/verify`, which
+  neither app implements — the login screen says so plainly rather than leaving
+  the user on a screen that cannot proceed.
+- **Offline caching.** Everything is live-fetched, matching iOS. Room plus
+  repository-level caching would be the way in.
+- **`@Preview` composables.** None are written; worth adding per screen to
+  iterate design-first.
 
-### `ChatMessage.clientId`
-The Swift model includes a `UUID` `id` that's serialised. I marked the Kotlin equivalent `@Transient` so it stays client-side only, because the Go `AgentRequest` handler accepts `{role, content}` and we shouldn't send an extra field. If the server turns out to need it, drop the `@Transient` annotation.
+## Tests
 
-### SSE and token refresh
-`AgentStreamClient` is a separate OkHttp path outside Retrofit, so it does NOT participate in the `TokenAuthenticator` 401 refresh loop. This matches the Swift behaviour (the Swift streaming path silently finishes on non-2xx). If the stream returns 401, the client falls silent — the user can retry, by which point the next ordinary API call (via Retrofit) would trigger refresh, or you can pre-check the token's validity before streaming.
+`app/src/test/` mirrors `nbledgerTests/` for the parts where a mistake is
+invisible: the operating statement's sign convention, favourability arithmetic
+and balance-sheet exclusion; the fund position report's continuity check and
+its treatment of missing targets; the budget generator and spread math; and the
+wire shapes that have broken this app before. 53 tests, `./gradlew
+testDebugUnitTest`.
 
-## Suggested next-step order
-
-1. **Build once** — regenerate the Gradle wrapper and get a clean debug APK installed. Fix any plugin/version drift here.
-2. **Smoke-test login + biometric + logout** against your actual API. This validates the `TenantUrlInterceptor`, `AuthInterceptor`, `TokenAuthenticator`, and DataStore pipeline end-to-end.
-3. **Port `LedgerView.swift`** into `AccountsScreen`. It's mostly read-only and exercises `GET /account_list`, giving you confidence in deserialization of `Account` including all the flexible-numeric period fields.
-4. **Wire the real Plaid Link launcher** in `BankingScreen` using `rememberLauncherForActivityResult` + the Plaid `PlaidActivity` result contract (see Plaid Android docs).
-5. **Port `MainView.swift → DashboardView`** — it's the most Swift-specific view (6 widgets from API data). Expect to spend proportionally more time here because it's new Compose layout design, not mechanical translation.
-6. **Port `GLJournalView.swift`** — by far the largest view. Attack piecewise: list view → detail view → create sheet → book/close actions.
-7. **Last: `InvoicesView.swift`** — this is the one with the ML Kit/VisionKit swap and the Claude Vision API call. Bigger change surface than the others because the scanner UX is natively different.
-
-## Field notes
-
-- **Swift 6 strict concurrency vs Kotlin coroutines.** The Swift code uses `@Observable` heavily and carries subtle single-threaded assumptions. The Kotlin port runs on `Dispatchers.IO` via Retrofit and exposes state via `StateFlow`, which is naturally thread-safe. You should not port the Swift `@MainActor` requirements — Compose + `StateFlow` handle it automatically.
-- **`async let` warning in Swift's CLAUDE.md.** The Swift code explicitly avoids `async let` due to pthread/concurrency crashes with mixed error handling. Kotlin has no equivalent footgun; `supervisorScope { async { ... }; async { ... } }` is safe with `try`/`catch`.
-- **Tenants.** The app's base URL includes a tenant slug (`{slug}/v1`) where `slug` defaults to `"public"`. `TenantUrlInterceptor` replicates that exactly, reading the current tenant from `AuthStore` on each request. If the user hasn't logged in yet, tenant is empty and the interceptor falls back to `"public"`.
+The iOS suite also has URLProtocol-stubbed contract tests over `APIService`.
+The Android equivalent would be a MockWebServer suite against
+`NobleLedgerApi` — worth adding, and the natural next step for this port.
